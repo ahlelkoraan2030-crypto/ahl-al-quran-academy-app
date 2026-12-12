@@ -192,7 +192,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
 <script>
 'use strict';
 const API='https://ahl-al-quran-academy-api.ahl-elkoraan-academy.workers.dev';
-const APP_VERSION=9;
+const APP_VERSION=10;
 const $=id=>document.getElementById(id);
 let me=null, token=localStorage.getItem('academyToken')||'';
 let students=[], teachers=[];
@@ -272,9 +272,20 @@ function renderStudents(){
         <button ${s.needsRenewal?'disabled':''} onclick="startCall('${s.id}','voice')">مكالمة صوت</button>
         <button class="gold" ${s.needsRenewal?'disabled':''} onclick="startCall('${s.id}','video')">صوت وصورة</button>
       </div>`:''}
-      ${me.role!=='student'?`<button class="secondary" onclick="renew('${s.id}')">تجديد الشهر</button>`:''}
+      ${me.role!=='student'?`<div class="row"><button class="secondary" ${s.needsRenewal?'disabled':''} onclick="deductSession('${s.id}',this)">خصم حصة</button><button class="secondary" onclick="renew('${s.id}')">تجديد الشهر</button></div>`:''}
     </div>`).join('');
 }
+window.deductSession=async(id,btn)=>{
+  const st=students.find(x=>x.id===id);if(!st)return;
+  if(!confirm('خصم حصة واحدة من «'+st.name+'»؟ الرصيد قبل الخصم '+st.remaining+' من '+st.monthlyQuota+'، وبعد الخصم هيبقى '+(st.remaining-1)+' من '+st.monthlyQuota+'.'))return;
+  btn.disabled=true;
+  try{
+    const d=await api('/api/consumeSession',{method:'POST',body:JSON.stringify({studentId:id,requestId:(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random())})});
+    await loadAll();
+    if(d.needsRenewal&&d.remaining===0)showMsg('اتخصمت الحصة وبكده خلصت حصص الشهر. يلزم التجديد قبل مكالمة جديدة، وتم إعلام الإدارة والمدرس والطالب.');
+    else showMsg('اتخصمت حصة واحدة. الباقي دلوقتي '+d.remaining+' من '+d.quota+'.');
+  }catch(e){btn.disabled=false;showMsg('تعذر خصم الحصة. حاول مرة أخرى.',false);}
+};
 window.renew=async id=>{
   const q=prompt('عدد حصص الشهر الجديد (اتركه فارغًا للإبقاء على العدد الحالي):','');
   if(q===null)return;
@@ -733,15 +744,9 @@ async function onAnswered(){
   startTimer();
   $('remoteVideo').play().catch(()=>{});
   updateCallUI();
-  if(me.role==='teacher'){
-    startRecording();
-    if(!sessionConsumed){sessionConsumed=true;
-      try{const d=await api('/api/consumeSession',{method:'POST',body:JSON.stringify({studentId:call.studentId})});
-        if(d.needsRenewal)showMsg('هذه آخر حصة في الشهر. يلزم التجديد بعدها، وتم إعلام الإدارة والمدرس والطالب.');
-        loadAll().catch(()=>{});
-      }catch(e){}
-    }
-  }
+  // Sessions are deducted manually by the teacher after the lesson,
+  // never automatically by the call itself.
+  if(me.role==='teacher')startRecording();
 }
 let recStartedAt=0,recStartTimer=null;
 function startRecording(){

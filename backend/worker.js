@@ -357,15 +357,23 @@ export default {
         return json({ok:true,deleted:personId,recordingsDeleted:recs.length});
       }
       if(path==='/api/consumeSession' && req.method==='POST'){
-        const {studentId}=await body(req); const s=await getStudent(env,studentId);
+        const {studentId,requestId}=await body(req); const s=await getStudent(env,studentId);
         if(!s) return err('Student not found',404);
         if(!(user.role==='admin'||(user.role==='teacher'&&user.personId===s.teacher_id))) return err("Not this student's teacher",403);
+        // Manual deduction by the teacher/admin only, idempotent per tap:
+        // the same requestId can never deduct twice.
+        await env.DB.prepare('CREATE TABLE IF NOT EXISTS session_deductions (request_id TEXT PRIMARY KEY, student_id TEXT NOT NULL, created_at INTEGER NOT NULL)').run();
+        if(requestId){
+          const seen=await env.DB.prepare('SELECT request_id FROM session_deductions WHERE request_id=?').bind(String(requestId)).first();
+          if(seen){ const cur=studentView(await getStudent(env,studentId)); return json({ok:true,duplicate:true,remaining:cur.remaining,quota:cur.monthlyQuota,needsRenewal:cur.needsRenewal}); }
+        }
         const key=monthKey();
         // Atomic: only consume while quota remains in the current month.
         const r=await env.DB.prepare(`UPDATE students SET monthly_used=CASE WHEN month_key=? THEN monthly_used+1 ELSE 1 END, month_key=? WHERE id=? AND monthly_quota>0 AND (month_key<>? OR monthly_used<monthly_quota)`)
           .bind(key,key,studentId,key).run();
         const after=studentView(await getStudent(env,studentId));
         if(!r.meta.changes) return json({ok:false,needsRenewal:true,remaining:0,quota:s.monthly_quota,notify:['admin','teacher','student']});
+        if(requestId) await env.DB.prepare('INSERT OR IGNORE INTO session_deductions(request_id,student_id,created_at) VALUES(?,?,?)').bind(String(requestId),studentId,Date.now()).run();
         return json({ok:true,remaining:after.remaining,quota:after.monthlyQuota,needsRenewal:after.needsRenewal});
       }
       if(path==='/api/renewMonth' && req.method==='POST'){
