@@ -18,7 +18,7 @@ function monthKey(d=new Date()){ return `${d.getUTCFullYear()}-${String(d.getUTC
 function json(data, status=200){ return new Response(JSON.stringify(data), {status, headers:{'content-type':'application/json; charset=utf-8','access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,PUT,OPTIONS'}}); }
 function err(msg,status=400,extra={}){ return json({ok:false,error:msg,...extra},status); }
 async function body(req){ try{ return await req.json(); }catch{ return {}; } }
-async function makeToken(env, claims, ttlSec=12*3600){
+async function makeToken(env, claims, ttlSec=90*24*3600){
   const payload = {...claims, exp: Math.floor(Date.now()/1000)+ttlSec};
   const p = b64u(enc.encode(JSON.stringify(payload)));
   const sig = b64u(await hmac(env.SESSION_SECRET, p));
@@ -61,8 +61,65 @@ async function b2Fetch(env, method, key, fetchBody, contentType){
   return fetch(`https://${host}${path}`, {method, headers, body: fetchBody});
 }
 async function getStudent(env,id){ return env.DB.prepare('SELECT * FROM students WHERE id=?').bind(id).first(); }
-function studentView(s){ if(!s) return null; const used = s.month_key===monthKey()?s.monthly_used:0; return {id:s.id,name:s.name,teacherId:s.teacher_id,monthlyQuota:s.monthly_quota,monthlyUsed:used,remaining:Math.max(0,s.monthly_quota-used),needsRenewal: s.monthly_quota<=0 || used>=s.monthly_quota}; }
+// Phone numbers are stored normalized (Egyptian local form 01xxxxxxxxx when applicable)
+// so login and in-app dialing match however the number was typed (+20, 0020, spaces).
+function normalizePhone(raw){
+  if(raw===undefined||raw===null) return null;
+  let d=String(raw).replace(/[^\d+]/g,'');
+  if(d.startsWith('+')) d=d.slice(1);
+  if(d.startsWith('0020')) d='0'+d.slice(4);
+  else if(d.startsWith('20')&&d.length===12) d='0'+d.slice(2);
+  d=d.replace(/\D/g,'');
+  return d||null;
+}
+function validPhone(p){ return !!p && /^01\d{9}$/.test(p); }
+async function phoneTaken(env,phone,exceptRole,exceptId){
+  if(!phone) return false;
+  const t=await env.DB.prepare('SELECT id FROM teachers WHERE phone=?').bind(phone).first();
+  if(t&&!(exceptRole==='teacher'&&exceptId===t.id)) return true;
+  const s=await env.DB.prepare('SELECT id FROM students WHERE phone=?').bind(phone).first();
+  if(s&&!(exceptRole==='student'&&exceptId===s.id)) return true;
+  return false;
+}
+function studentView(s){ if(!s) return null; const used = s.month_key===monthKey()?s.monthly_used:0; return {id:s.id,name:s.name,phone:s.phone||null,teacherId:s.teacher_id,monthlyQuota:s.monthly_quota,monthlyUsed:used,remaining:Math.max(0,s.monthly_quota-used),needsRenewal: s.monthly_quota<=0 || used>=s.monthly_quota}; }
 function canAccessStudent(user,s){ return user && s && (user.role==='admin' || (user.role==='teacher'&&user.personId===s.teacher_id) || (user.role==='student'&&user.personId===s.id)); }
+
+// Optional FCM push for incoming-call ringing when the app is closed.
+// Activates only when FCM_PROJECT_ID and FCM_SERVICE_ACCOUNT_JSON secrets are set
+// (free Firebase project + google-services.json in the Android app). No-op otherwise.
+let fcmTokenCache={token:null,exp:0};
+async function fcmAccessToken(env){
+  if(fcmTokenCache.token&&fcmTokenCache.exp>Date.now()+60000) return fcmTokenCache.token;
+  const sa=JSON.parse(env.FCM_SERVICE_ACCOUNT_JSON);
+  const now=Math.floor(Date.now()/1000);
+  const head=b64u(enc.encode(JSON.stringify({alg:'RS256',typ:'JWT'})));
+  const claim=b64u(enc.encode(JSON.stringify({iss:sa.client_email,scope:'https://www.googleapis.com/auth/firebase.messaging',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+3600})));
+  const pem=sa.private_key.replace(/-----[^-]+-----/g,'').replace(/\s/g,'');
+  const key=await crypto.subtle.importKey('pkcs8',fromB64u(pem.replace(/\+/g,'-').replace(/\//g,'_')),{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['sign']);
+  const sig=b64u(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',key,enc.encode(`${head}.${claim}`)));
+  const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:`grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer&assertion=${head}.${claim}.${sig}`});
+  if(!r.ok) throw new Error('fcm auth failed');
+  const d=await r.json();
+  fcmTokenCache={token:d.access_token,exp:Date.now()+(d.expires_in||3600)*1000};
+  return d.access_token;
+}
+async function sendCallPush(env,role,personId,call,callerName){
+  if(!env.FCM_PROJECT_ID||!env.FCM_SERVICE_ACCOUNT_JSON) return;
+  try{
+    const rows=(await env.DB.prepare('SELECT token FROM device_tokens WHERE role=? AND person_id=?').bind(role,personId).all()).results;
+    if(!rows.length) return;
+    const access=await fcmAccessToken(env);
+    for(const row of rows){
+      await fetch(`https://fcm.googleapis.com/v1/projects/${env.FCM_PROJECT_ID}/messages:send`,{
+        method:'POST',headers:{authorization:`Bearer ${access}`,'content-type':'application/json'},
+        body:JSON.stringify({message:{token:row.token,
+          notification:{title:'مكالمة واردة — أكاديمية أهل القرآن',body:`${callerName||'مكالمة'} يتصل بك الآن`},
+          data:{type:'incoming_call',callId:call.id,mode:call.mode},
+          android:{priority:'high',notification:{channel_id:'incoming_calls',sound:'default'}}}})
+      }).catch(()=>{});
+    }
+  }catch(e){/* push is best-effort; in-app ringing still works */}
+}
 
 export default {
   async fetch(req, env){
@@ -71,7 +128,7 @@ export default {
     try{
       if(path==='/health') return json({ok:true, service:'ahl-al-quran-academy', b2Configured:b2Configured(env)});
       if(path==='/api/verifyPin' && req.method==='POST'){
-        const {role,personId,name,pin} = await body(req);
+        const {role,personId,name,phone,pin} = await body(req);
         if(!pin) return err('PIN is required');
         if(role==='admin'){
           if(!env.ADMIN_PIN) return err('Admin PIN secret is not configured',503);
@@ -80,11 +137,13 @@ export default {
         }
         if(role!=='teacher'&&role!=='student') return err('role must be teacher, student or admin');
         const table = role==='teacher'?'teachers':'students';
+        const normPhone = normalizePhone(phone);
         const person = personId ? await env.DB.prepare(`SELECT * FROM ${table} WHERE id=?`).bind(personId).first()
+                                : normPhone ? await env.DB.prepare(`SELECT * FROM ${table} WHERE phone=?`).bind(normPhone).first()
                                 : name ? await env.DB.prepare(`SELECT * FROM ${table} WHERE name=?`).bind(name).first() : null;
         if(!person) return err('Person not found',404);
         if(!timingSafe(await pinHash(pin,person.pin_salt), person.pin_hash)) return err('Wrong PIN',403);
-        const claims={role,personId:person.id,name:person.name};
+        const claims={role,personId:person.id,name:person.name,phone:person.phone||null};
         return json({ok:true, token:await makeToken(env,claims), ...claims, ...(role==='student'?{student:studentView(person)}:{})});
       }
       // Signed recording playback (admin token embedded, short-lived) — checked before bearer auth.
@@ -101,7 +160,34 @@ export default {
       }
       const user = await auth(req,env);
       if(!user) return err('Sign in first',401);
-      if(path==='/api/me') return json({ok:true,user:{role:user.role,personId:user.personId,name:user.name}});
+      if(path==='/api/me') return json({ok:true,user:{role:user.role,personId:user.personId,name:user.name,phone:user.phone||null}});
+      if(path==='/api/refresh' && req.method==='POST'){
+        // Persistent sign-in: a still-valid session renews itself, so teacher and
+        // student stay signed in on their phone without entering the PIN each time.
+        let claims={role:user.role,personId:user.personId,name:user.name,phone:user.phone||null};
+        if(user.role==='teacher'||user.role==='student'){
+          const table=user.role==='teacher'?'teachers':'students';
+          const person=await env.DB.prepare(`SELECT * FROM ${table} WHERE id=?`).bind(user.personId).first();
+          if(!person) return err('Person not found',404);
+          claims={role:user.role,personId:person.id,name:person.name,phone:person.phone||null};
+        }
+        return json({ok:true,token:await makeToken(env,claims),...claims});
+      }
+      if(path==='/api/device-token' && req.method==='POST'){
+        if(user.role!=='teacher'&&user.role!=='student') return err('Teacher or student only',403);
+        const {token:deviceToken,platform}=await body(req);
+        if(!deviceToken) return err('token is required');
+        await env.DB.prepare('INSERT INTO device_tokens(token,role,person_id,platform,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(token) DO UPDATE SET role=excluded.role,person_id=excluded.person_id,platform=excluded.platform,updated_at=excluded.updated_at')
+          .bind(String(deviceToken),user.role,user.personId,platform||'android',Date.now()).run();
+        return json({ok:true});
+      }
+      if(path==='/api/my-teacher' && req.method==='GET'){
+        if(user.role!=='student') return err('Student only',403);
+        const s=await getStudent(env,user.personId);
+        if(!s) return err('Student not found',404);
+        const t=await env.DB.prepare('SELECT id,name,phone FROM teachers WHERE id=?').bind(s.teacher_id).first();
+        return json({ok:true,teacher:t?{id:t.id,name:t.name,phone:t.phone||null}:null});
+      }
       if(path==='/api/my-students' && req.method==='GET'){
         let rows;
         if(user.role==='admin') rows=(await env.DB.prepare('SELECT * FROM students ORDER BY name').all()).results;
@@ -117,24 +203,27 @@ export default {
       }
       if(path==='/api/teachers' && req.method==='GET'){
         if(user.role!=='admin') return err('Administration only',403);
-        const rows=(await env.DB.prepare('SELECT id,name FROM teachers ORDER BY name').all()).results;
+        const rows=(await env.DB.prepare('SELECT id,name,phone FROM teachers ORDER BY name').all()).results;
         return json({ok:true,teachers:rows});
       }
       if((path==='/api/admin/teachers'||path==='/api/admin/students') && req.method==='POST'){
         if(user.role!=='admin') return err('Administration only',403);
         const d=await body(req);
         if(!d.name||!d.pin) return err('name and pin are required');
+        const phone=normalizePhone(d.phone);
+        if(d.phone&&!validPhone(phone)) return err('Invalid phone number');
+        if(phone&&await phoneTaken(env,phone)) return err('Phone number already registered',409);
         const id=crypto.randomUUID(); const salt=newSalt(); const hash=await pinHash(d.pin,salt);
         if(path.endsWith('teachers')){
-          await env.DB.prepare('INSERT INTO teachers(id,name,pin_salt,pin_hash,created_at) VALUES(?,?,?,?,?)').bind(id,d.name,salt,hash,Date.now()).run();
-          return json({ok:true,teacher:{id,name:d.name}});
+          await env.DB.prepare('INSERT INTO teachers(id,name,phone,pin_salt,pin_hash,created_at) VALUES(?,?,?,?,?,?)').bind(id,d.name,phone,salt,hash,Date.now()).run();
+          return json({ok:true,teacher:{id,name:d.name,phone}});
         }
         if(!d.teacherId) return err('teacherId is required');
         const teacher=await env.DB.prepare('SELECT id FROM teachers WHERE id=?').bind(d.teacherId).first();
         if(!teacher) return err('Teacher not found',404);
         const quota=Number(d.monthlyQuota)||0;
-        await env.DB.prepare('INSERT INTO students(id,name,teacher_id,pin_salt,pin_hash,monthly_quota,monthly_used,month_key,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
-          .bind(id,d.name,d.teacherId,salt,hash,quota,0,monthKey(),Date.now()).run();
+        await env.DB.prepare('INSERT INTO students(id,name,phone,teacher_id,pin_salt,pin_hash,monthly_quota,monthly_used,month_key,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+          .bind(id,d.name,phone,d.teacherId,salt,hash,quota,0,monthKey(),Date.now()).run();
         return json({ok:true,student:studentView(await getStudent(env,id))});
       }
       if(path==='/api/admin/reset-pin' && req.method==='POST'){
@@ -146,6 +235,18 @@ export default {
         const r=await env.DB.prepare(`UPDATE ${table} SET pin_salt=?,pin_hash=? WHERE id=?`).bind(salt,hash,personId).run();
         if(!r.meta.changes) return err('Person not found',404);
         return json({ok:true});
+      }
+      if(path==='/api/admin/phone' && req.method==='POST'){
+        if(user.role!=='admin') return err('Administration only',403);
+        const {role,personId,phone:rawPhone}=await body(req);
+        if((role!=='teacher'&&role!=='student')||!personId) return err('role and personId are required');
+        const phone=normalizePhone(rawPhone);
+        if(rawPhone&&!validPhone(phone)) return err('Invalid phone number');
+        if(phone&&await phoneTaken(env,phone,role,personId)) return err('Phone number already registered',409);
+        const table=role==='teacher'?'teachers':'students';
+        const r=await env.DB.prepare(`UPDATE ${table} SET phone=? WHERE id=?`).bind(phone,personId).run();
+        if(!r.meta.changes) return err('Person not found',404);
+        return json({ok:true,phone});
       }
       if(path==='/api/consumeSession' && req.method==='POST'){
         const {studentId}=await body(req); const s=await getStudent(env,studentId);
@@ -168,15 +269,35 @@ export default {
         return json({ok:true,student:studentView(await getStudent(env,studentId))});
       }
       if(path==='/api/calls' && req.method==='POST'){
-        const {studentId,mode}=await body(req); const s=await getStudent(env,studentId);
-        if(!s) return err('Student not found',404);
+        const {studentId,phone:rawPhone,mode}=await body(req);
+        let s=null;
+        if(rawPhone){
+          // In-app dialing by phone number, academy-internal only: a teacher may
+          // dial only her own students, a student only his own teacher.
+          const phone=normalizePhone(rawPhone);
+          if(user.role==='teacher'){
+            s=await env.DB.prepare('SELECT * FROM students WHERE phone=? AND teacher_id=?').bind(phone,user.personId).first();
+          }else if(user.role==='student'){
+            const meRow=await getStudent(env,user.personId);
+            const t=meRow?await env.DB.prepare('SELECT id FROM teachers WHERE id=? AND phone=?').bind(meRow.teacher_id,phone).first():null;
+            s=t?meRow:null;
+          }
+          if(!s) return err('This number is not allowed for in-app calls',403);
+        }else{
+          s=await getStudent(env,studentId);
+          if(!s) return err('Student not found',404);
+        }
         if(!canAccessStudent(user,s)||user.role==='admin') return err('Only the paired teacher and student can call',403);
         const view=studentView(s);
         if(view.needsRenewal) return json({ok:false,needsRenewal:true,notify:['admin','teacher','student'],error:'Monthly sessions finished; renewal required'},409);
         const id=crypto.randomUUID();
         await env.DB.prepare('INSERT INTO calls(id,teacher_id,student_id,mode,status,created_at) VALUES(?,?,?,?,?,?)')
           .bind(id,s.teacher_id,s.id,mode==='video'?'video':'voice','ringing',Date.now()).run();
-        return json({ok:true,call:{id,teacherId:s.teacher_id,studentId:s.id,mode:mode==='video'?'video':'voice',status:'ringing'}});
+        const callObj={id,teacherId:s.teacher_id,studentId:s.id,mode:mode==='video'?'video':'voice',status:'ringing'};
+        // Ring the other party's phone even if the app is closed (when FCM is configured).
+        if(user.role==='teacher') await sendCallPush(env,'student',s.id,callObj,user.name);
+        else await sendCallPush(env,'teacher',s.teacher_id,callObj,user.name);
+        return json({ok:true,call:callObj});
       }
       const callMatch=path.match(/^\/api\/calls\/([^/]+)(?:\/(signal|signals|end))?$/);
       if(callMatch){

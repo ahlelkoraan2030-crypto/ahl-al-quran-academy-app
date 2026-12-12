@@ -46,8 +46,8 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
     <option value="admin">إدارة</option>
   </select>
   <div id="nameWrap">
-    <label for="name">الاسم كما سجلته الإدارة</label>
-    <input id="name" autocomplete="username" placeholder="اكتب الاسم">
+    <label for="name">رقم التليفون أو الاسم كما سجلته الإدارة</label>
+    <input id="name" autocomplete="username" placeholder="01xxxxxxxxx أو الاسم">
   </div>
   <label for="pin">الرمز</label>
   <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="اكتب الرمز">
@@ -78,6 +78,17 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
     <p class="muted">التسجيل يبدأ تلقائيًا عند رد الطرف الآخر ويُرفع لإدارة الأكاديمية فقط.</p>
   </div>
 
+  <div id="dialCard" class="card hidden">
+    <h2>مكالمة برقم التليفون</h2>
+    <p class="muted" id="dialHint">اكتب رقم الطرف الآخر المسجل في الأكاديمية، والمكالمة جوه التطبيق بالإنترنت.</p>
+    <input id="dialPhone" inputmode="tel" autocomplete="tel" placeholder="01xxxxxxxxx" dir="ltr" style="text-align:left">
+    <div class="row">
+      <button id="dialVoiceBtn">مكالمة صوت</button>
+      <button class="gold" id="dialVideoBtn">صوت وصورة</button>
+    </div>
+    <div id="myTeacher"></div>
+  </div>
+
   <div class="card">
     <h2 id="studentsTitle">الطلاب</h2>
     <div id="students"></div>
@@ -91,10 +102,12 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
     <h2>إعدادات الإدارة</h2>
     <h3>إضافة مدرّسة وإصدار رمزها</h3>
     <input id="newTeacherName" placeholder="اسم المدرّسة">
+    <input id="newTeacherPhone" placeholder="رقم تليفون المدرّسة 01xxxxxxxxx" inputmode="tel" style="margin-top:8px">
     <input id="newTeacherPin" placeholder="رمز المدرّسة" inputmode="numeric" style="margin-top:8px">
     <button id="addTeacherBtn">إضافة المدرّسة</button>
     <h3>إضافة طالب وإصدار رمزه</h3>
     <input id="newStudentName" placeholder="اسم الطالب">
+    <input id="newStudentPhone" placeholder="رقم تليفون الطالب 01xxxxxxxxx" inputmode="tel" style="margin-top:8px">
     <select id="newStudentTeacher" style="margin-top:8px"></select>
     <div class="row" style="margin-top:8px">
       <input id="newStudentPin" placeholder="رمز الطالب" inputmode="numeric">
@@ -108,6 +121,13 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
     </div>
     <input id="resetPin" placeholder="الرمز الجديد" inputmode="numeric" style="margin-top:8px">
     <button class="secondary" id="resetPinBtn">تغيير الرمز</button>
+    <h3>رقم التليفون</h3>
+    <div class="row">
+      <select id="phoneRole"><option value="teacher">مدرّسة</option><option value="student">طالب</option></select>
+      <select id="phonePerson"></select>
+    </div>
+    <input id="phoneValue" placeholder="رقم التليفون 01xxxxxxxxx" inputmode="tel" style="margin-top:8px">
+    <button class="secondary" id="savePhoneBtn">حفظ رقم التليفون</button>
     <h3>تسجيلات المكالمات (الإدارة فقط)</h3>
     <div id="recordings"><p class="muted">لا توجد تسجيلات بعد.</p></div>
   </div>
@@ -118,7 +138,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
 'use strict';
 const API='https://ahl-al-quran-academy-api.ahl-elkoraan-academy.workers.dev';
 const $=id=>document.getElementById(id);
-let me=null, token=sessionStorage.getItem('academyToken')||'';
+let me=null, token=localStorage.getItem('academyToken')||'';
 let students=[], teachers=[];
 let pc=null, localStream=null, remoteStream=null, call=null, signalTimer=null, incomingTimer=null;
 let lastSignal=0, recorder=null, recChunks=[], sessionConsumed=false, callAnswered=false, pendingIncoming=null;
@@ -139,37 +159,58 @@ $('loginBtn').addEventListener('click',async()=>{
   clearMsg();$('loginBtn').disabled=true;
   try{
     const role=$('role').value;
-    const d=await api('/api/verifyPin',{method:'POST',body:JSON.stringify({role,name:$('name').value.trim(),pin:$('pin').value.trim()})});
-    token=d.token;sessionStorage.setItem('academyToken',token);
+    const ident=$('name').value.trim();
+    const isPhone=/^\+?[\d\s-]{9,}$/.test(ident);
+    const d=await api('/api/verifyPin',{method:'POST',body:JSON.stringify({role,...(isPhone?{phone:ident}:{name:ident}),pin:$('pin').value.trim()})});
+    token=d.token;localStorage.setItem('academyToken',token);
     me={role:d.role,personId:d.personId,name:d.name};
     await enterApp();showMsg('أهلًا بك يا '+me.name);
-  }catch(e){showMsg(e.status===403?'الرمز غير صحيح.':e.status===404?'الاسم غير مسجل. تأكد من الاسم كما سجلته الإدارة.':'تعذر الاتصال بالخادم. حاول مرة أخرى.',false);}
+  }catch(e){showMsg(e.status===403?'الرمز غير صحيح.':e.status===404?'رقم التليفون أو الاسم غير مسجل. تأكد منه كما سجلته الإدارة.':'تعذر الاتصال بالخادم. حاول مرة أخرى.',false);}
   finally{$('loginBtn').disabled=false;}
 });
-$('logoutBtn').addEventListener('click',()=>{endCall(false);stopIncoming();token='';me=null;sessionStorage.removeItem('academyToken');$('appCard').classList.add('hidden');$('loginCard').classList.remove('hidden');});
+$('logoutBtn').addEventListener('click',()=>{endCall(false);stopIncoming();token='';me=null;localStorage.removeItem('academyToken');$('appCard').classList.add('hidden');$('loginCard').classList.remove('hidden');});
 $('refreshBtn').addEventListener('click',()=>loadAll().catch(e=>showMsg('تعذر التحديث.',false)));
 
 async function enterApp(){
   $('loginCard').classList.add('hidden');$('appCard').classList.remove('hidden');
   $('who').textContent=me.name;$('roleLabel').textContent=roleAr(me.role);
   $('adminCard').classList.toggle('hidden',me.role!=='admin');
+  $('dialCard').classList.toggle('hidden',me.role==='admin');
+  $('dialHint').textContent=me.role==='teacher'?'اكتب رقم تليفون الطالب المسجل عندك، والمكالمة جوه التطبيق بالإنترنت لطلابك بس.':'اكتب رقم تليفون مدرّستك المسجل في الأكاديمية، والمكالمة جوه التطبيق بالإنترنت.';
   $('joinWrap').classList.toggle('hidden',me.role==='admin');
   $('studentsTitle').textContent=me.role==='student'?'حصصي':me.role==='teacher'?'طلابي':'الطلاب';
-  await loadAll();startIncoming();
+  await loadAll();startIncoming();setupNotifications();
 }
+let myTeacher=null;
 async function loadAll(){
   const d=await api('/api/my-students');students=d.students||[];renderStudents();
+  if(me.role==='student'){
+    try{const t=await api('/api/my-teacher');myTeacher=t.teacher;renderMyTeacher();}catch(e){}
+  }
   if(me.role==='admin'){
     const t=await api('/api/teachers');teachers=t.teachers||[];renderAdminLists();
     const r=await api('/api/recordings');renderRecordings(r.recordings||[]);
   }
 }
+function renderMyTeacher(){
+  const box=$('myTeacher');
+  if(!myTeacher){box.innerHTML='';return;}
+  box.innerHTML=`<div class="student"><b>مدرّستي: ${esc(myTeacher.name)}</b>
+    ${myTeacher.phone?`<div class="muted" dir="ltr" style="text-align:right">${esc(myTeacher.phone)}</div>
+    <div class="row"><button onclick="dialNumber('${esc(myTeacher.phone)}','voice')">مكالمة صوت</button>
+    <button class="gold" onclick="dialNumber('${esc(myTeacher.phone)}','video')">صوت وصورة</button></div>`
+    :'<p class="muted">رقم تليفون المدرّسة غير مسجل بعد عند الإدارة.</p>'}</div>`;
+}
+window.dialNumber=(phone,mode)=>{startCall(null,mode,phone);};
+$('dialVoiceBtn').addEventListener('click',()=>startCall(null,'voice',$('dialPhone').value.trim()));
+$('dialVideoBtn').addEventListener('click',()=>startCall(null,'video',$('dialPhone').value.trim()));
 function renderStudents(){
   const box=$('students');
   if(!students.length){box.innerHTML='<p class="muted">لا يوجد طلاب مسجلون بعد.</p>';return;}
   box.innerHTML=students.map(s=>`
     <div class="student">
       <b>${esc(s.name)}</b> <span class="badge">باقي ${s.remaining} من ${s.monthlyQuota} حصة</span>
+      ${s.phone?`<div class="muted" dir="ltr" style="text-align:right">${esc(s.phone)}</div>`:''}
       ${s.needsRenewal?'<p class="warn">انتهت حصص الشهر. يلزم التجديد قبل مكالمة جديدة، وتم إعلام الإدارة والمدرّسة والطالب.</p>':''}
       ${me.role!=='admin'?`<div class="row">
         <button ${s.needsRenewal?'disabled':''} onclick="startCall('${s.id}','voice')">مكالمة صوت</button>
@@ -185,23 +226,36 @@ window.renew=async id=>{
   catch(e){showMsg('تعذر التجديد.',false);}
 };
 function renderAdminLists(){
-  $('newStudentTeacher').innerHTML=teachers.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')||'<option value="">أضف مدرّسة أولًا</option>';
-  fillResetPeople();
+  $('newStudentTeacher').innerHTML=teachers.map(t=>`<option value="${t.id}">${esc(t.name)}${t.phone?' — '+esc(t.phone):''}</option>`).join('')||'<option value="">أضف مدرّسة أولًا</option>';
+  fillResetPeople();fillPhonePeople();
 }
 function fillResetPeople(){
   const list=$('resetRole').value==='teacher'?teachers:students;
-  $('resetPerson').innerHTML=list.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  $('resetPerson').innerHTML=list.map(p=>`<option value="${p.id}">${esc(p.name)}${p.phone?' — '+esc(p.phone):''}</option>`).join('');
 }
 $('resetRole').addEventListener('change',fillResetPeople);
+function fillPhonePeople(){
+  const list=$('phoneRole').value==='teacher'?teachers:students;
+  $('phonePerson').innerHTML=list.map(p=>`<option value="${p.id}">${esc(p.name)}${p.phone?' — '+esc(p.phone):' — من غير رقم'}</option>`).join('');
+  const cur=list.find(p=>p.id===$('phonePerson').value);
+  $('phoneValue').value=cur&&cur.phone?cur.phone:'';
+}
+$('phoneRole').addEventListener('change',fillPhonePeople);
+$('phonePerson').addEventListener('change',fillPhonePeople);
+$('savePhoneBtn').addEventListener('click',async()=>{
+  try{await api('/api/admin/phone',{method:'POST',body:JSON.stringify({role:$('phoneRole').value,personId:$('phonePerson').value,phone:$('phoneValue').value.trim()})});
+  await loadAll();showMsg('تم حفظ رقم التليفون.');}
+  catch(e){showMsg(e.status===409?'رقم التليفون مسجل لشخص تاني في الأكاديمية.':'تعذر حفظ الرقم. تأكد إنه رقم مصري صحيح 01xxxxxxxxx.',false);}
+});
 $('addTeacherBtn').addEventListener('click',async()=>{
-  try{await api('/api/admin/teachers',{method:'POST',body:JSON.stringify({name:$('newTeacherName').value.trim(),pin:$('newTeacherPin').value.trim()})});
-  $('newTeacherName').value='';$('newTeacherPin').value='';await loadAll();showMsg('تمت إضافة المدرّسة وإصدار رمزها.');}
-  catch(e){showMsg('تعذر إضافة المدرّسة. تأكد من الاسم والرمز.',false);}
+  try{await api('/api/admin/teachers',{method:'POST',body:JSON.stringify({name:$('newTeacherName').value.trim(),phone:$('newTeacherPhone').value.trim(),pin:$('newTeacherPin').value.trim()})});
+  $('newTeacherName').value='';$('newTeacherPhone').value='';$('newTeacherPin').value='';await loadAll();showMsg('تمت إضافة المدرّسة وإصدار رمزها.');}
+  catch(e){showMsg(e.status===409?'رقم التليفون مسجل لشخص تاني في الأكاديمية.':'تعذر إضافة المدرّسة. تأكد من الاسم ورقم التليفون والرمز.',false);}
 });
 $('addStudentBtn').addEventListener('click',async()=>{
-  try{await api('/api/admin/students',{method:'POST',body:JSON.stringify({name:$('newStudentName').value.trim(),teacherId:$('newStudentTeacher').value,pin:$('newStudentPin').value.trim(),monthlyQuota:Number($('newStudentQuota').value)||0})});
-  $('newStudentName').value='';$('newStudentPin').value='';$('newStudentQuota').value='';await loadAll();showMsg('تمت إضافة الطالب وإصدار رمزه.');}
-  catch(e){showMsg('تعذر إضافة الطالب. تأكد من البيانات والمدرّسة.',false);}
+  try{await api('/api/admin/students',{method:'POST',body:JSON.stringify({name:$('newStudentName').value.trim(),phone:$('newStudentPhone').value.trim(),teacherId:$('newStudentTeacher').value,pin:$('newStudentPin').value.trim(),monthlyQuota:Number($('newStudentQuota').value)||0})});
+  $('newStudentName').value='';$('newStudentPhone').value='';$('newStudentPin').value='';$('newStudentQuota').value='';await loadAll();showMsg('تمت إضافة الطالب وإصدار رمزه.');}
+  catch(e){showMsg(e.status===409?'رقم التليفون مسجل لشخص تاني في الأكاديمية.':'تعذر إضافة الطالب. تأكد من البيانات والمدرّسة.',false);}
 });
 $('resetPinBtn').addEventListener('click',async()=>{
   try{await api('/api/admin/reset-pin',{method:'POST',body:JSON.stringify({role:$('resetRole').value,personId:$('resetPerson').value,pin:$('resetPin').value.trim()})});
@@ -238,10 +292,11 @@ async function setupMedia(mode){
     if(['failed','disconnected','closed'].includes(pc.connectionState)&&call)$('callStatus').textContent='انقطع الاتصال.';};
 }
 function showCall(title){$('callCard').classList.remove('hidden');$('callTitle').textContent=title;$('callStatus').textContent='جارٍ الاتصال…';}
-window.startCall=async(studentId,mode)=>{
+window.startCall=async(studentId,mode,phone)=>{
   clearMsg();
+  if(phone!==undefined&&!String(phone).trim()){showMsg('اكتب رقم التليفون الأول.',false);return;}
   try{
-    const d=await api('/api/calls',{method:'POST',body:JSON.stringify({studentId,mode})});
+    const d=await api('/api/calls',{method:'POST',body:JSON.stringify(phone?{phone,mode}:{studentId,mode})});
     call=d.call;sessionConsumed=false;callAnswered=false;lastSignal=0;
     showCall(mode==='video'?'مكالمة صوت وصورة':'مكالمة صوت');
     await setupMedia(mode);
@@ -250,6 +305,7 @@ window.startCall=async(studentId,mode)=>{
     showMsg('بدأت المكالمة. رقمها للانضمام عند الحاجة: '+call.id);
   }catch(e){
     if(e.data&&e.data.needsRenewal){showMsg('انتهت حصص الشهر. يلزم التجديد قبل مكالمة جديدة، وتم إعلام الإدارة والمدرّسة والطالب.',false);loadAll().catch(()=>{});}
+    else if(e.status===403)showMsg('الرقم ده مش مسموح بالمكالمة جوه التطبيق. المدرّسة ترن على طلابها بس والطالب يرن على مدرّسته بس.',false);
     else showMsg('تعذر بدء المكالمة. تأكد من إذن الميكروفون والكاميرا.',false);
     cleanupCall();
   }
@@ -264,6 +320,53 @@ $('joinBtn').addEventListener('click',async()=>{
   try{await joinCall($('joinCallId').value.trim());}
   catch(e){showMsg('تعذر الانضمام. تأكد من رقم المكالمة وإذن الميكروفون والكاميرا.',false);cleanupCall();}
 });
+// ---- Ringing: sound + vibration + notification, so a call rings like WhatsApp ----
+let ringCtx=null,ringTimer=null;
+function startRinging(){
+  stopRinging();
+  if(navigator.vibrate)navigator.vibrate([600,300,600,300,600]);
+  try{
+    ringCtx=new (window.AudioContext||window.webkitAudioContext)();
+    const beep=()=>{
+      if(!ringCtx)return;
+      const o=ringCtx.createOscillator(),g=ringCtx.createGain();
+      o.frequency.value=880;o.connect(g);g.connect(ringCtx.destination);
+      g.gain.setValueAtTime(0.001,ringCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.25,ringCtx.currentTime+0.05);
+      g.gain.exponentialRampToValueAtTime(0.001,ringCtx.currentTime+0.7);
+      o.start();o.stop(ringCtx.currentTime+0.75);
+    };
+    beep();ringTimer=setInterval(()=>{beep();if(navigator.vibrate)navigator.vibrate([600,300,600]);},1800);
+  }catch(e){}
+  try{
+    if('Notification' in window&&Notification.permission==='granted'){
+      new Notification('مكالمة واردة — أكاديمية أهل القرآن',{body:'مكالمة واردة الآن، افتح التطبيق للرد.',tag:'incoming-call',renotify:true});
+    }
+  }catch(e){}
+}
+function stopRinging(){
+  if(ringTimer)clearInterval(ringTimer);ringTimer=null;
+  if(ringCtx){try{ringCtx.close();}catch(e){}ringCtx=null;}
+  if(navigator.vibrate)navigator.vibrate(0);
+}
+async function setupNotifications(){
+  try{if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission();}catch(e){}
+  // Native push (FCM) when the Android build includes Firebase config; guarded otherwise.
+  try{
+    const Push=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.PushNotifications;
+    if(!Push||!me||me.role==='admin')return;
+    let perm=await Push.checkPermissions();
+    if(perm.receive!=='granted')perm=await Push.requestPermissions();
+    if(perm.receive!=='granted')return;
+    await Push.createChannel({id:'incoming_calls',name:'مكالمات واردة',importance:5,visibility:1,sound:'default',vibration:true}).catch(()=>{});
+    Push.addListener('registration',async t=>{
+      try{await api('/api/device-token',{method:'POST',body:JSON.stringify({token:t.value,platform:'android'})});}catch(e){}
+    });
+    Push.addListener('pushNotificationReceived',()=>{startIncoming();});
+    Push.addListener('pushNotificationActionPerformed',()=>{startIncoming();});
+    await Push.register();
+  }catch(e){/* no Firebase config in this build yet: in-app ringing still works */}
+}
 function startIncoming(){
   stopIncoming();
   if(!me||me.role==='admin')return;
@@ -276,19 +379,23 @@ function startIncoming(){
         pendingIncoming=c;
         $('incomingText').textContent=(c.mode==='video'?'مكالمة صوت وصورة':'مكالمة صوت')+' واردة الآن.';
         $('incomingCard').classList.remove('hidden');
+        startRinging();
       }
+      if(!c&&pendingIncoming){pendingIncoming=null;$('incomingCard').classList.add('hidden');stopRinging();}
     }catch(e){/* older Worker without /api/my-calls: manual join by call number still works */}
   };
   check();incomingTimer=setInterval(check,4000);
 }
 function stopIncoming(){if(incomingTimer)clearInterval(incomingTimer);incomingTimer=null;}
 $('answerBtn').addEventListener('click',async()=>{
+  stopRinging();
   if(!pendingIncoming)return;
   $('incomingCard').classList.add('hidden');
   try{await joinCall(pendingIncoming.id);pendingIncoming=null;}
   catch(e){showMsg('تعذر الرد على المكالمة.',false);cleanupCall();}
 });
 $('rejectBtn').addEventListener('click',async()=>{
+  stopRinging();
   const c=pendingIncoming;pendingIncoming=null;$('incomingCard').classList.add('hidden');
   if(c){call=c;try{await signal('hangup',{});await api(`/api/calls/${c.id}/end`,{method:'POST',body:'{}'});}catch(e){}call=null;}
 });
@@ -385,8 +492,12 @@ $('camBtn').addEventListener('click',e=>{
 // Restore a still-valid session on reload.
 (async()=>{
   if(!token)return;
-  try{const d=await api('/api/me');me=d.user;await enterApp();}
-  catch(e){token='';sessionStorage.removeItem('academyToken');}
+  try{const d=await api('/api/refresh',{method:'POST',body:'{}'});
+    token=d.token;localStorage.setItem('academyToken',token);
+    me={role:d.role,personId:d.personId,name:d.name,phone:d.phone};await enterApp();
+    setInterval(async()=>{try{const r=await api('/api/refresh',{method:'POST',body:'{}'});token=r.token;localStorage.setItem('academyToken',token);}catch(e){}},24*3600*1000);
+  }
+  catch(e){token='';localStorage.removeItem('academyToken');}
 })();
 </script>
 </body>
