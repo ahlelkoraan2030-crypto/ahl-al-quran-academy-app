@@ -1,0 +1,246 @@
+// Ahl Al-Quran Academy backend — Cloudflare Workers + D1, recordings in Backblaze B2 (private, S3-compatible).
+// Secrets (Cloudflare Worker secrets only, never in code/files/chat):
+//   SESSION_SECRET, ADMIN_PIN, B2_KEY_ID, B2_APPLICATION_KEY, B2_BUCKET, B2_ENDPOINT, B2_REGION
+const enc = new TextEncoder();
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const fromB64u = (s) => Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')), c=>c.charCodeAt(0));
+const hex = (buf) => [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('');
+async function sha256hex(s){ return hex(await crypto.subtle.digest('SHA-256', typeof s==='string'?enc.encode(s):s)); }
+async function hmac(key, msg){ const k = await crypto.subtle.importKey('raw', typeof key==='string'?enc.encode(key):key, {name:'HMAC',hash:'SHA-256'}, false, ['sign']); return crypto.subtle.sign('HMAC', k, enc.encode(msg)); }
+function timingSafe(a,b){ a=String(a||''); b=String(b||''); if(a.length!==b.length) return false; let d=0; for(let i=0;i<a.length;i++) d|=a.charCodeAt(i)^b.charCodeAt(i); return d===0; }
+async function pinHash(pin, salt){
+  const km = await crypto.subtle.importKey('raw', enc.encode(String(pin)), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({name:'PBKDF2', salt: fromB64u(salt), iterations: 20000, hash:'SHA-256'}, km, 256);
+  return b64u(bits);
+}
+function newSalt(){ return b64u(crypto.getRandomValues(new Uint8Array(16))); }
+function monthKey(d=new Date()){ return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}`; }
+function json(data, status=200){ return new Response(JSON.stringify(data), {status, headers:{'content-type':'application/json; charset=utf-8','access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,PUT,OPTIONS'}}); }
+function err(msg,status=400,extra={}){ return json({ok:false,error:msg,...extra},status); }
+async function body(req){ try{ return await req.json(); }catch{ return {}; } }
+async function makeToken(env, claims, ttlSec=12*3600){
+  const payload = {...claims, exp: Math.floor(Date.now()/1000)+ttlSec};
+  const p = b64u(enc.encode(JSON.stringify(payload)));
+  const sig = b64u(await hmac(env.SESSION_SECRET, p));
+  return `${p}.${sig}`;
+}
+async function readToken(env, token){
+  if(!token || !env.SESSION_SECRET) return null;
+  const [p,sig] = String(token).split('.'); if(!p||!sig) return null;
+  const expect = b64u(await hmac(env.SESSION_SECRET, p));
+  if(!timingSafe(sig,expect)) return null;
+  let payload; try{ payload=JSON.parse(new TextDecoder().decode(fromB64u(p))); }catch{ return null; }
+  if(!payload.exp || payload.exp < Math.floor(Date.now()/1000)) return null;
+  return payload;
+}
+async function auth(req, env){
+  const h = req.headers.get('authorization')||'';
+  return readToken(env, h.startsWith('Bearer ')?h.slice(7):null);
+}
+function b2Configured(env){ return !!(env.B2_KEY_ID && env.B2_APPLICATION_KEY && env.B2_BUCKET && env.B2_ENDPOINT && env.B2_REGION); }
+async function b2Fetch(env, method, key, fetchBody, contentType){
+  // AWS SigV4 against Backblaze B2 S3-compatible endpoint. Bucket stays private; only this Worker holds the key.
+  const host = env.B2_ENDPOINT.replace(/^https?:\/\//,'').replace(/\/$/,'');
+  const path = `/${env.B2_BUCKET}/${key.split('/').map(encodeURIComponent).join('/')}`;
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g,'');
+  const dateStamp = amzDate.slice(0,8);
+  const payloadHash = await sha256hex(fetchBody ? new Uint8Array(fetchBody) : new Uint8Array());
+  const headers = {host, 'x-amz-content-sha256':payloadHash, 'x-amz-date':amzDate};
+  if(contentType) headers['content-type']=contentType;
+  if(fetchBody) headers['content-length']=String(fetchBody.byteLength);
+  const signedHeaders = Object.keys(headers).sort().join(';');
+  const canonicalHeaders = Object.keys(headers).sort().map(k=>`${k}:${headers[k]}\n`).join('');
+  const canonical = [method,path,'',canonicalHeaders,signedHeaders,payloadHash].join('\n');
+  const scope = `${dateStamp}/${env.B2_REGION}/s3/aws4_request`;
+  const toSign = ['AWS4-HMAC-SHA256',amzDate,scope,await sha256hex(canonical)].join('\n');
+  let k = await hmac('AWS4'+env.B2_APPLICATION_KEY, dateStamp);
+  k = await hmac(k, env.B2_REGION); k = await hmac(k,'s3'); k = await hmac(k,'aws4_request');
+  const signature = hex(await hmac(k,toSign));
+  headers.authorization = `AWS4-HMAC-SHA256 Credential=${env.B2_KEY_ID}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+  return fetch(`https://${host}${path}`, {method, headers, body: fetchBody});
+}
+async function getStudent(env,id){ return env.DB.prepare('SELECT * FROM students WHERE id=?').bind(id).first(); }
+function studentView(s){ if(!s) return null; const used = s.month_key===monthKey()?s.monthly_used:0; return {id:s.id,name:s.name,teacherId:s.teacher_id,monthlyQuota:s.monthly_quota,monthlyUsed:used,remaining:Math.max(0,s.monthly_quota-used),needsRenewal: s.monthly_quota<=0 || used>=s.monthly_quota}; }
+function canAccessStudent(user,s){ return user && s && (user.role==='admin' || (user.role==='teacher'&&user.personId===s.teacher_id) || (user.role==='student'&&user.personId===s.id)); }
+
+export default {
+  async fetch(req, env){
+    const url = new URL(req.url); const path = url.pathname;
+    if(req.method==='OPTIONS') return json({ok:true});
+    try{
+      if(path==='/health') return json({ok:true, service:'ahl-al-quran-academy', b2Configured:b2Configured(env)});
+      if(path==='/api/verifyPin' && req.method==='POST'){
+        const {role,personId,name,pin} = await body(req);
+        if(!pin) return err('PIN is required');
+        if(role==='admin'){
+          if(!env.ADMIN_PIN) return err('Admin PIN secret is not configured',503);
+          if(!timingSafe(await sha256hex(String(pin)), await sha256hex(env.ADMIN_PIN))) return err('Wrong PIN',403);
+          return json({ok:true, token:await makeToken(env,{role:'admin',personId:'admin',name:'الإدارة'}), role:'admin', name:'الإدارة'});
+        }
+        if(role!=='teacher'&&role!=='student') return err('role must be teacher, student or admin');
+        const table = role==='teacher'?'teachers':'students';
+        const person = personId ? await env.DB.prepare(`SELECT * FROM ${table} WHERE id=?`).bind(personId).first()
+                                : name ? await env.DB.prepare(`SELECT * FROM ${table} WHERE name=?`).bind(name).first() : null;
+        if(!person) return err('Person not found',404);
+        if(!timingSafe(await pinHash(pin,person.pin_salt), person.pin_hash)) return err('Wrong PIN',403);
+        const claims={role,personId:person.id,name:person.name};
+        return json({ok:true, token:await makeToken(env,claims), ...claims, ...(role==='student'?{student:studentView(person)}:{})});
+      }
+      // Signed recording playback (admin token embedded, short-lived) — checked before bearer auth.
+      const playMatch = path.match(/^\/api\/recordings\/([^/]+)\/play$/);
+      if(playMatch && req.method==='GET'){
+        const claims = await readToken(env, url.searchParams.get('token'));
+        if(!claims || claims.role!=='admin' || claims.recordingId!==decodeURIComponent(playMatch[1])) return err('Administration only',403);
+        const rec = await env.DB.prepare('SELECT * FROM recordings WHERE id=?').bind(claims.recordingId).first();
+        if(!rec) return err('Recording not found',404);
+        if(!b2Configured(env)) return err('B2 is not configured',503,{code:'b2_not_configured'});
+        const upstream = await b2Fetch(env,'GET',rec.b2_key);
+        if(!upstream.ok) return err('Recording fetch failed',502);
+        return new Response(upstream.body,{headers:{'content-type':rec.content_type||'application/octet-stream','access-control-allow-origin':'*'}});
+      }
+      const user = await auth(req,env);
+      if(!user) return err('Sign in first',401);
+      if(path==='/api/me') return json({ok:true,user:{role:user.role,personId:user.personId,name:user.name}});
+      if(path==='/api/my-students' && req.method==='GET'){
+        let rows;
+        if(user.role==='admin') rows=(await env.DB.prepare('SELECT * FROM students ORDER BY name').all()).results;
+        else if(user.role==='teacher') rows=(await env.DB.prepare('SELECT * FROM students WHERE teacher_id=? ORDER BY name').bind(user.personId).all()).results;
+        else { const s=await getStudent(env,user.personId); rows=s?[s]:[]; }
+        return json({ok:true,students:rows.map(studentView)});
+      }
+      if(path==='/api/my-calls' && req.method==='GET'){
+        if(user.role!=='teacher'&&user.role!=='student') return err('Teacher or student only',403);
+        const col=user.role==='teacher'?'teacher_id':'student_id';
+        const rows=(await env.DB.prepare(`SELECT * FROM calls WHERE ${col}=? AND status='ringing' AND created_at>? ORDER BY created_at DESC LIMIT 5`).bind(user.personId,Date.now()-5*60*1000).all()).results;
+        return json({ok:true,calls:rows.map(c=>({id:c.id,teacherId:c.teacher_id,studentId:c.student_id,mode:c.mode,status:c.status,createdAt:c.created_at}))});
+      }
+      if(path==='/api/teachers' && req.method==='GET'){
+        if(user.role!=='admin') return err('Administration only',403);
+        const rows=(await env.DB.prepare('SELECT id,name FROM teachers ORDER BY name').all()).results;
+        return json({ok:true,teachers:rows});
+      }
+      if((path==='/api/admin/teachers'||path==='/api/admin/students') && req.method==='POST'){
+        if(user.role!=='admin') return err('Administration only',403);
+        const d=await body(req);
+        if(!d.name||!d.pin) return err('name and pin are required');
+        const id=crypto.randomUUID(); const salt=newSalt(); const hash=await pinHash(d.pin,salt);
+        if(path.endsWith('teachers')){
+          await env.DB.prepare('INSERT INTO teachers(id,name,pin_salt,pin_hash,created_at) VALUES(?,?,?,?,?)').bind(id,d.name,salt,hash,Date.now()).run();
+          return json({ok:true,teacher:{id,name:d.name}});
+        }
+        if(!d.teacherId) return err('teacherId is required');
+        const teacher=await env.DB.prepare('SELECT id FROM teachers WHERE id=?').bind(d.teacherId).first();
+        if(!teacher) return err('Teacher not found',404);
+        const quota=Number(d.monthlyQuota)||0;
+        await env.DB.prepare('INSERT INTO students(id,name,teacher_id,pin_salt,pin_hash,monthly_quota,monthly_used,month_key,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
+          .bind(id,d.name,d.teacherId,salt,hash,quota,0,monthKey(),Date.now()).run();
+        return json({ok:true,student:studentView(await getStudent(env,id))});
+      }
+      if(path==='/api/admin/reset-pin' && req.method==='POST'){
+        if(user.role!=='admin') return err('Administration only',403);
+        const {role,personId,pin}=await body(req);
+        if((role!=='teacher'&&role!=='student')||!personId||!pin) return err('role, personId and pin are required');
+        const salt=newSalt(); const hash=await pinHash(pin,salt);
+        const table=role==='teacher'?'teachers':'students';
+        const r=await env.DB.prepare(`UPDATE ${table} SET pin_salt=?,pin_hash=? WHERE id=?`).bind(salt,hash,personId).run();
+        if(!r.meta.changes) return err('Person not found',404);
+        return json({ok:true});
+      }
+      if(path==='/api/consumeSession' && req.method==='POST'){
+        const {studentId}=await body(req); const s=await getStudent(env,studentId);
+        if(!s) return err('Student not found',404);
+        if(!(user.role==='admin'||(user.role==='teacher'&&user.personId===s.teacher_id))) return err("Not this student's teacher",403);
+        const key=monthKey();
+        // Atomic: only consume while quota remains in the current month.
+        const r=await env.DB.prepare(`UPDATE students SET monthly_used=CASE WHEN month_key=? THEN monthly_used+1 ELSE 1 END, month_key=? WHERE id=? AND monthly_quota>0 AND (month_key<>? OR monthly_used<monthly_quota)`)
+          .bind(key,key,studentId,key).run();
+        const after=studentView(await getStudent(env,studentId));
+        if(!r.meta.changes) return json({ok:false,needsRenewal:true,remaining:0,quota:s.monthly_quota,notify:['admin','teacher','student']});
+        return json({ok:true,remaining:after.remaining,quota:after.monthlyQuota,needsRenewal:after.needsRenewal});
+      }
+      if(path==='/api/renewMonth' && req.method==='POST'){
+        const {studentId,monthlyQuota}=await body(req); const s=await getStudent(env,studentId);
+        if(!s) return err('Student not found',404);
+        if(!(user.role==='admin'||(user.role==='teacher'&&user.personId===s.teacher_id))) return err("Not this student's teacher",403);
+        const quota = monthlyQuota!==undefined?Number(monthlyQuota)||0:s.monthly_quota;
+        await env.DB.prepare('UPDATE students SET monthly_used=0,month_key=?,monthly_quota=? WHERE id=?').bind(monthKey(),quota,studentId).run();
+        return json({ok:true,student:studentView(await getStudent(env,studentId))});
+      }
+      if(path==='/api/calls' && req.method==='POST'){
+        const {studentId,mode}=await body(req); const s=await getStudent(env,studentId);
+        if(!s) return err('Student not found',404);
+        if(!canAccessStudent(user,s)||user.role==='admin') return err('Only the paired teacher and student can call',403);
+        const view=studentView(s);
+        if(view.needsRenewal) return json({ok:false,needsRenewal:true,notify:['admin','teacher','student'],error:'Monthly sessions finished; renewal required'},409);
+        const id=crypto.randomUUID();
+        await env.DB.prepare('INSERT INTO calls(id,teacher_id,student_id,mode,status,created_at) VALUES(?,?,?,?,?,?)')
+          .bind(id,s.teacher_id,s.id,mode==='video'?'video':'voice','ringing',Date.now()).run();
+        return json({ok:true,call:{id,teacherId:s.teacher_id,studentId:s.id,mode:mode==='video'?'video':'voice',status:'ringing'}});
+      }
+      const callMatch=path.match(/^\/api\/calls\/([^/]+)(?:\/(signal|signals|end))?$/);
+      if(callMatch){
+        const call=await env.DB.prepare('SELECT * FROM calls WHERE id=?').bind(decodeURIComponent(callMatch[1])).first();
+        if(!call) return err('Call not found',404);
+        const isParty=(user.role==='teacher'&&user.personId===call.teacher_id)||(user.role==='student'&&user.personId===call.student_id);
+        if(!isParty) return err('Private call: paired teacher and student only',403);
+        const action=callMatch[2];
+        if(action==='signal'&&req.method==='POST'){
+          const {type,payload}=await body(req);
+          if(!type) return err('type is required');
+          const r=await env.DB.prepare('INSERT INTO signals(call_id,from_role,from_id,type,payload,created_at) VALUES(?,?,?,?,?,?)')
+            .bind(call.id,user.role,user.personId,String(type),JSON.stringify(payload??null),Date.now()).run();
+          return json({ok:true,signalId:r.meta.last_row_id});
+        }
+        if(action==='signals'&&req.method==='GET'){
+          const since=Number(url.searchParams.get('since'))||0;
+          const rows=(await env.DB.prepare('SELECT * FROM signals WHERE call_id=? AND id>? AND NOT (from_role=? AND from_id=?) ORDER BY id').bind(call.id,since,user.role,user.personId).all()).results;
+          return json({ok:true,signals:rows.map(r=>({id:r.id,fromRole:r.from_role,type:r.type,payload:JSON.parse(r.payload),createdAt:r.created_at}))});
+        }
+        if(action==='end'&&req.method==='POST'){
+          await env.DB.prepare("UPDATE calls SET status='ended',ended_at=? WHERE id=?").bind(Date.now(),call.id).run();
+          return json({ok:true});
+        }
+        return json({ok:true,call:{id:call.id,teacherId:call.teacher_id,studentId:call.student_id,mode:call.mode,status:call.status}});
+      }
+      if(path==='/api/recordings/init'&&req.method==='POST'){
+        const {callId,contentType}=await body(req);
+        const call=await env.DB.prepare('SELECT * FROM calls WHERE id=?').bind(callId).first();
+        if(!call) return err('Call not found',404);
+        const isParty=(user.role==='teacher'&&user.personId===call.teacher_id)||(user.role==='student'&&user.personId===call.student_id);
+        if(!isParty&&user.role!=='admin') return err('Private call recording',403);
+        const id=crypto.randomUUID(); const key=`recordings/${call.student_id}/${id}.webm`;
+        await env.DB.prepare('INSERT INTO recordings(id,call_id,teacher_id,student_id,b2_key,content_type,status,created_at) VALUES(?,?,?,?,?,?,?,?)')
+          .bind(id,call.id,call.teacher_id,call.student_id,key,contentType||'video/webm','pending',Date.now()).run();
+        return json({ok:true,recordingId:id,uploadPath:`/api/recordings/${id}/upload`,b2Configured:b2Configured(env)});
+      }
+      const upMatch=path.match(/^\/api\/recordings\/([^/]+)\/upload$/);
+      if(upMatch&&req.method==='PUT'){
+        const rec=await env.DB.prepare('SELECT * FROM recordings WHERE id=?').bind(decodeURIComponent(upMatch[1])).first();
+        if(!rec) return err('Recording not found',404);
+        const isParty=(user.role==='teacher'&&user.personId===rec.teacher_id)||(user.role==='student'&&user.personId===rec.student_id);
+        if(!isParty&&user.role!=='admin') return err('Private call recording',403);
+        if(!b2Configured(env)) return err('B2 is not configured',503,{code:'b2_not_configured'});
+        const uploadBody=await req.arrayBuffer();
+        const upstream=await b2Fetch(env,'PUT',rec.b2_key,uploadBody,rec.content_type);
+        if(!upstream.ok){ const t=await upstream.text(); const m=t.match(/<Code>([^<]+)<\/Code>/); return err('Recording upload failed',502,{upstreamStatus:upstream.status,upstreamCode:m?m[1]:null}); }
+        await env.DB.prepare("UPDATE recordings SET status='stored' WHERE id=?").bind(rec.id).run();
+        return json({ok:true,recordingId:rec.id,status:'stored'});
+      }
+      if(path==='/api/recordings'&&req.method==='GET'){
+        if(user.role!=='admin') return err('Administration only',403);
+        const rows=(await env.DB.prepare('SELECT id,call_id,teacher_id,student_id,status,created_at FROM recordings ORDER BY created_at DESC LIMIT 200').all()).results;
+        return json({ok:true,recordings:rows});
+      }
+      if(path==='/api/getRecordingUrl'&&req.method==='POST'){
+        if(user.role!=='admin') return err('Administration only',403);
+        const {recordingId}=await body(req);
+        const rec=await env.DB.prepare('SELECT * FROM recordings WHERE id=?').bind(recordingId).first();
+        if(!rec) return err('Recording not found',404);
+        const token=await makeToken(env,{role:'admin',personId:'admin',recordingId:rec.id},15*60);
+        return json({ok:true,url:`${url.origin}/api/recordings/${rec.id}/play?token=${token}`,expiresInSeconds:900});
+      }
+      return err('Not found',404);
+    }catch(e){ return err('Server error',500); }
+  }
+};

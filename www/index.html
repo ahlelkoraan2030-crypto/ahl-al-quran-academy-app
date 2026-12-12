@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>أكاديمية أهل القرآن</title>
+<style>
+:root{--green:#0b5d2e;--green2:#0e7a3d;--gold:#c9a227;--bg:#f6f3ea;--card:#fff;--text:#1d2a20;--muted:#68766b;--danger:#b3261e;--line:#e3ddcb}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,Arial,sans-serif;background:var(--bg);color:var(--text)}
+header{background:linear-gradient(135deg,var(--green),#083d1e);color:#fff;padding:22px 18px 18px;text-align:center}
+header h1{margin:0;font-size:26px}header p{margin:6px 0 0;color:#d9ecdd;font-size:14px}
+main{max-width:760px;margin:0 auto;padding:16px 14px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(0,0,0,.05)}
+h2{margin:0 0 12px;font-size:19px;color:var(--green)}h3{margin:16px 0 8px;font-size:16px}
+label{display:block;margin:12px 0 5px;font-weight:600;font-size:14px}
+input,select{width:100%;padding:12px;border:1px solid #c9c2ab;border-radius:10px;font-size:16px;background:#fff;color:var(--text)}
+button{border:0;border-radius:10px;padding:12px 16px;font-size:15px;font-weight:700;cursor:pointer;background:var(--green2);color:#fff;margin:6px 0 6px 6px}
+button.secondary{background:#eef3ee;color:var(--green);border:1px solid var(--green2)}
+button.danger{background:var(--danger)}button.gold{background:var(--gold);color:#2a2103}
+button:disabled{opacity:.55;cursor:wait}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>*{flex:1}.row>button{flex:0 1 auto}
+.student{border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0;background:#fcfaf3}
+.student b{font-size:17px}.muted{color:var(--muted);font-size:14px}.warn{color:var(--danger);font-weight:700}
+#msg{white-space:pre-wrap;border-radius:12px;padding:12px;margin:14px 0;display:none}
+#msg.ok{display:block;background:#e5f4e8;color:#0b5d2e}#msg.err{display:block;background:#fdecea;color:var(--danger)}
+.hidden{display:none!important}
+video{width:100%;max-height:46vh;background:#10251a;border-radius:14px;object-fit:cover}
+#localVideo{width:34%;max-height:22vh;margin-top:8px}
+.badge{display:inline-block;background:#e5f4e8;color:var(--green);border-radius:99px;padding:2px 10px;font-size:13px;font-weight:700}
+.rec{border-top:1px solid var(--line);padding:10px 0}
+audio{width:100%;margin-top:8px}
+footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
+</style>
+</head>
+<body>
+<header><h1>أكاديمية أهل القرآن</h1><p>حصص خاصة بين المدرّسة والطالب، والتسجيل للإدارة فقط</p></header>
+<main>
+<div id="msg"></div>
+
+<section id="loginCard" class="card">
+  <h2>تسجيل الدخول</h2>
+  <label for="role">أنا</label>
+  <select id="role">
+    <option value="student">طالب</option>
+    <option value="teacher">مدرّسة</option>
+    <option value="admin">إدارة</option>
+  </select>
+  <div id="nameWrap">
+    <label for="name">الاسم كما سجلته الإدارة</label>
+    <input id="name" autocomplete="username" placeholder="اكتب الاسم">
+  </div>
+  <label for="pin">الرمز</label>
+  <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="اكتب الرمز">
+  <button id="loginBtn" style="width:100%">دخول</button>
+</section>
+
+<section id="appCard" class="hidden">
+  <div class="card">
+    <div class="row"><div><h2 id="who" style="margin:0"></h2><div class="muted" id="roleLabel"></div></div>
+    <button class="secondary" id="refreshBtn">تحديث</button><button class="secondary" id="logoutBtn">خروج</button></div>
+  </div>
+
+  <div id="incomingCard" class="card hidden">
+    <h2>مكالمة واردة</h2><p id="incomingText"></p>
+    <button id="answerBtn">رد</button><button class="danger" id="rejectBtn">رفض</button>
+  </div>
+
+  <div id="callCard" class="card hidden">
+    <h2 id="callTitle">المكالمة</h2>
+    <p class="muted" id="callStatus">جارٍ الاتصال…</p>
+    <video id="remoteVideo" autoplay playsinline></video>
+    <video id="localVideo" autoplay playsinline muted></video>
+    <div class="row">
+      <button class="secondary" id="muteBtn">كتم الصوت</button>
+      <button class="secondary" id="camBtn">إيقاف الكاميرا</button>
+      <button class="danger" id="hangupBtn">إنهاء المكالمة</button>
+    </div>
+    <p class="muted">التسجيل يبدأ تلقائيًا عند رد الطرف الآخر ويُرفع لإدارة الأكاديمية فقط.</p>
+  </div>
+
+  <div class="card">
+    <h2 id="studentsTitle">الطلاب</h2>
+    <div id="students"></div>
+    <div id="joinWrap">
+      <h3>الانضمام لمكالمة برقمها</h3>
+      <div class="row"><input id="joinCallId" placeholder="رقم المكالمة"><button class="secondary" id="joinBtn">انضمام</button></div>
+    </div>
+  </div>
+
+  <div id="adminCard" class="card hidden">
+    <h2>إعدادات الإدارة</h2>
+    <h3>إضافة مدرّسة وإصدار رمزها</h3>
+    <input id="newTeacherName" placeholder="اسم المدرّسة">
+    <input id="newTeacherPin" placeholder="رمز المدرّسة" inputmode="numeric" style="margin-top:8px">
+    <button id="addTeacherBtn">إضافة المدرّسة</button>
+    <h3>إضافة طالب وإصدار رمزه</h3>
+    <input id="newStudentName" placeholder="اسم الطالب">
+    <select id="newStudentTeacher" style="margin-top:8px"></select>
+    <div class="row" style="margin-top:8px">
+      <input id="newStudentPin" placeholder="رمز الطالب" inputmode="numeric">
+      <input id="newStudentQuota" placeholder="حصص الشهر" inputmode="numeric" type="number" min="0">
+    </div>
+    <button id="addStudentBtn">إضافة الطالب</button>
+    <h3>تغيير رمز</h3>
+    <div class="row">
+      <select id="resetRole"><option value="teacher">مدرّسة</option><option value="student">طالب</option></select>
+      <select id="resetPerson"></select>
+    </div>
+    <input id="resetPin" placeholder="الرمز الجديد" inputmode="numeric" style="margin-top:8px">
+    <button class="secondary" id="resetPinBtn">تغيير الرمز</button>
+    <h3>تسجيلات المكالمات (الإدارة فقط)</h3>
+    <div id="recordings"><p class="muted">لا توجد تسجيلات بعد.</p></div>
+  </div>
+</section>
+</main>
+<footer>أكاديمية أهل القرآن</footer>
+<script>
+'use strict';
+const API='https://ahl-al-quran-academy-api.ahl-elkoraan-academy.workers.dev';
+const $=id=>document.getElementById(id);
+let me=null, token=sessionStorage.getItem('academyToken')||'';
+let students=[], teachers=[];
+let pc=null, localStream=null, remoteStream=null, call=null, signalTimer=null, incomingTimer=null;
+let lastSignal=0, recorder=null, recChunks=[], sessionConsumed=false, callAnswered=false, pendingIncoming=null;
+
+function showMsg(text,ok=true){const m=$('msg');m.textContent=text;m.className=ok?'ok':'err';window.scrollTo({top:0,behavior:'smooth'});}
+function clearMsg(){$('msg').className='';$('msg').textContent='';}
+async function api(path,opts={}){
+  const r=await fetch(API+path,{...opts,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{}),...(opts.headers||{})}});
+  let d={};try{d=await r.json();}catch(e){}
+  if(!r.ok||d.ok===false){const e=new Error(d.error||('خطأ '+r.status));e.data=d;e.status=r.status;throw e;}
+  return d;
+}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function roleAr(r){return r==='admin'?'الإدارة':r==='teacher'?'مدرّسة':'طالب';}
+
+$('role').addEventListener('change',()=>{$('nameWrap').classList.toggle('hidden',$('role').value==='admin');});
+$('loginBtn').addEventListener('click',async()=>{
+  clearMsg();$('loginBtn').disabled=true;
+  try{
+    const role=$('role').value;
+    const d=await api('/api/verifyPin',{method:'POST',body:JSON.stringify({role,name:$('name').value.trim(),pin:$('pin').value.trim()})});
+    token=d.token;sessionStorage.setItem('academyToken',token);
+    me={role:d.role,personId:d.personId,name:d.name};
+    await enterApp();showMsg('أهلًا بك يا '+me.name);
+  }catch(e){showMsg(e.status===403?'الرمز غير صحيح.':e.status===404?'الاسم غير مسجل. تأكد من الاسم كما سجلته الإدارة.':'تعذر الاتصال بالخادم. حاول مرة أخرى.',false);}
+  finally{$('loginBtn').disabled=false;}
+});
+$('logoutBtn').addEventListener('click',()=>{endCall(false);stopIncoming();token='';me=null;sessionStorage.removeItem('academyToken');$('appCard').classList.add('hidden');$('loginCard').classList.remove('hidden');});
+$('refreshBtn').addEventListener('click',()=>loadAll().catch(e=>showMsg('تعذر التحديث.',false)));
+
+async function enterApp(){
+  $('loginCard').classList.add('hidden');$('appCard').classList.remove('hidden');
+  $('who').textContent=me.name;$('roleLabel').textContent=roleAr(me.role);
+  $('adminCard').classList.toggle('hidden',me.role!=='admin');
+  $('joinWrap').classList.toggle('hidden',me.role==='admin');
+  $('studentsTitle').textContent=me.role==='student'?'حصصي':me.role==='teacher'?'طلابي':'الطلاب';
+  await loadAll();startIncoming();
+}
+async function loadAll(){
+  const d=await api('/api/my-students');students=d.students||[];renderStudents();
+  if(me.role==='admin'){
+    const t=await api('/api/teachers');teachers=t.teachers||[];renderAdminLists();
+    const r=await api('/api/recordings');renderRecordings(r.recordings||[]);
+  }
+}
+function renderStudents(){
+  const box=$('students');
+  if(!students.length){box.innerHTML='<p class="muted">لا يوجد طلاب مسجلون بعد.</p>';return;}
+  box.innerHTML=students.map(s=>`
+    <div class="student">
+      <b>${esc(s.name)}</b> <span class="badge">باقي ${s.remaining} من ${s.monthlyQuota} حصة</span>
+      ${s.needsRenewal?'<p class="warn">انتهت حصص الشهر. يلزم التجديد قبل مكالمة جديدة، وتم إعلام الإدارة والمدرّسة والطالب.</p>':''}
+      ${me.role!=='admin'?`<div class="row">
+        <button ${s.needsRenewal?'disabled':''} onclick="startCall('${s.id}','voice')">مكالمة صوت</button>
+        <button class="gold" ${s.needsRenewal?'disabled':''} onclick="startCall('${s.id}','video')">صوت وصورة</button>
+      </div>`:''}
+      ${me.role!=='student'?`<button class="secondary" onclick="renew('${s.id}')">تجديد الشهر</button>`:''}
+    </div>`).join('');
+}
+window.renew=async id=>{
+  const q=prompt('عدد حصص الشهر الجديد (اتركه فارغًا للإبقاء على العدد الحالي):','');
+  if(q===null)return;
+  try{await api('/api/renewMonth',{method:'POST',body:JSON.stringify({studentId:id,...(q.trim()?{monthlyQuota:Number(q)}:{})})});await loadAll();showMsg('تم تجديد الشهر.');}
+  catch(e){showMsg('تعذر التجديد.',false);}
+};
+function renderAdminLists(){
+  $('newStudentTeacher').innerHTML=teachers.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')||'<option value="">أضف مدرّسة أولًا</option>';
+  fillResetPeople();
+}
+function fillResetPeople(){
+  const list=$('resetRole').value==='teacher'?teachers:students;
+  $('resetPerson').innerHTML=list.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
+}
+$('resetRole').addEventListener('change',fillResetPeople);
+$('addTeacherBtn').addEventListener('click',async()=>{
+  try{await api('/api/admin/teachers',{method:'POST',body:JSON.stringify({name:$('newTeacherName').value.trim(),pin:$('newTeacherPin').value.trim()})});
+  $('newTeacherName').value='';$('newTeacherPin').value='';await loadAll();showMsg('تمت إضافة المدرّسة وإصدار رمزها.');}
+  catch(e){showMsg('تعذر إضافة المدرّسة. تأكد من الاسم والرمز.',false);}
+});
+$('addStudentBtn').addEventListener('click',async()=>{
+  try{await api('/api/admin/students',{method:'POST',body:JSON.stringify({name:$('newStudentName').value.trim(),teacherId:$('newStudentTeacher').value,pin:$('newStudentPin').value.trim(),monthlyQuota:Number($('newStudentQuota').value)||0})});
+  $('newStudentName').value='';$('newStudentPin').value='';$('newStudentQuota').value='';await loadAll();showMsg('تمت إضافة الطالب وإصدار رمزه.');}
+  catch(e){showMsg('تعذر إضافة الطالب. تأكد من البيانات والمدرّسة.',false);}
+});
+$('resetPinBtn').addEventListener('click',async()=>{
+  try{await api('/api/admin/reset-pin',{method:'POST',body:JSON.stringify({role:$('resetRole').value,personId:$('resetPerson').value,pin:$('resetPin').value.trim()})});
+  $('resetPin').value='';showMsg('تم تغيير الرمز.');}
+  catch(e){showMsg('تعذر تغيير الرمز.',false);}
+});
+function renderRecordings(rows){
+  const box=$('recordings');
+  if(!rows.length){box.innerHTML='<p class="muted">لا توجد تسجيلات بعد.</p>';return;}
+  const sName=id=>(students.find(s=>s.id===id)||{}).name||'طالب';
+  const tName=id=>(teachers.find(t=>t.id===id)||{}).name||'مدرّسة';
+  box.innerHTML=rows.map(r=>`<div class="rec"><b>${esc(sName(r.student_id))}</b> مع ${esc(tName(r.teacher_id))}
+    <div class="muted">${new Date(r.created_at).toLocaleString('ar-EG')} — ${r.status==='stored'?'محفوظ':'قيد الرفع'}</div>
+    ${r.status==='stored'?`<button class="secondary" onclick="playRec('${r.id}',this)">تشغيل التسجيل</button><span></span>`:''}</div>`).join('');
+}
+window.playRec=async(id,btn)=>{
+  btn.disabled=true;
+  try{const d=await api('/api/getRecordingUrl',{method:'POST',body:JSON.stringify({recordingId:id})});
+  btn.nextElementSibling.innerHTML=`<audio controls autoplay src="${d.url}"></audio>`;}
+  catch(e){showMsg('تعذر تشغيل التسجيل.',false);}
+  finally{btn.disabled=false;}
+};
+// ---- Calls: WebRTC with Worker signaling; teacher side records and uploads to admin-only storage ----
+async function signal(type,payload){await api(`/api/calls/${call.id}/signal`,{method:'POST',body:JSON.stringify({type,payload})});}
+async function setupMedia(mode){
+  localStream=await navigator.mediaDevices.getUserMedia({audio:true,video:mode==='video'});
+  $('localVideo').srcObject=localStream;
+  remoteStream=new MediaStream();$('remoteVideo').srcObject=remoteStream;
+  pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+  localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+  pc.ontrack=e=>{e.streams[0].getTracks().forEach(t=>remoteStream.addTrack(t));onAnswered();};
+  pc.onicecandidate=e=>{if(e.candidate)signal('ice',e.candidate.toJSON()).catch(()=>{});};
+  pc.onconnectionstatechange=()=>{if(pc.connectionState==='connected')onAnswered();
+    if(['failed','disconnected','closed'].includes(pc.connectionState)&&call)$('callStatus').textContent='انقطع الاتصال.';};
+}
+function showCall(title){$('callCard').classList.remove('hidden');$('callTitle').textContent=title;$('callStatus').textContent='جارٍ الاتصال…';}
+window.startCall=async(studentId,mode)=>{
+  clearMsg();
+  try{
+    const d=await api('/api/calls',{method:'POST',body:JSON.stringify({studentId,mode})});
+    call=d.call;sessionConsumed=false;callAnswered=false;lastSignal=0;
+    showCall(mode==='video'?'مكالمة صوت وصورة':'مكالمة صوت');
+    await setupMedia(mode);
+    const offer=await pc.createOffer();await pc.setLocalDescription(offer);
+    await signal('offer',offer);pollSignals();
+    showMsg('بدأت المكالمة. رقمها للانضمام عند الحاجة: '+call.id);
+  }catch(e){
+    if(e.data&&e.data.needsRenewal){showMsg('انتهت حصص الشهر. يلزم التجديد قبل مكالمة جديدة، وتم إعلام الإدارة والمدرّسة والطالب.',false);loadAll().catch(()=>{});}
+    else showMsg('تعذر بدء المكالمة. تأكد من إذن الميكروفون والكاميرا.',false);
+    cleanupCall();
+  }
+};
+async function joinCall(callId){
+  const d=await api('/api/calls/'+encodeURIComponent(callId));
+  call=d.call;sessionConsumed=false;callAnswered=false;lastSignal=0;
+  showCall(call.mode==='video'?'مكالمة صوت وصورة':'مكالمة صوت');
+  await setupMedia(call.mode);pollSignals();
+}
+$('joinBtn').addEventListener('click',async()=>{
+  try{await joinCall($('joinCallId').value.trim());}
+  catch(e){showMsg('تعذر الانضمام. تأكد من رقم المكالمة وإذن الميكروفون والكاميرا.',false);cleanupCall();}
+});
+function startIncoming(){
+  stopIncoming();
+  if(!me||me.role==='admin')return;
+  const check=async()=>{
+    if(call||!token)return;
+    try{
+      const d=await api('/api/my-calls');
+      const c=(d.calls||[])[0];
+      if(c&&(!pendingIncoming||pendingIncoming.id!==c.id)){
+        pendingIncoming=c;
+        $('incomingText').textContent=(c.mode==='video'?'مكالمة صوت وصورة':'مكالمة صوت')+' واردة الآن.';
+        $('incomingCard').classList.remove('hidden');
+      }
+    }catch(e){/* older Worker without /api/my-calls: manual join by call number still works */}
+  };
+  check();incomingTimer=setInterval(check,4000);
+}
+function stopIncoming(){if(incomingTimer)clearInterval(incomingTimer);incomingTimer=null;}
+$('answerBtn').addEventListener('click',async()=>{
+  if(!pendingIncoming)return;
+  $('incomingCard').classList.add('hidden');
+  try{await joinCall(pendingIncoming.id);pendingIncoming=null;}
+  catch(e){showMsg('تعذر الرد على المكالمة.',false);cleanupCall();}
+});
+$('rejectBtn').addEventListener('click',async()=>{
+  const c=pendingIncoming;pendingIncoming=null;$('incomingCard').classList.add('hidden');
+  if(c){call=c;try{await signal('hangup',{});await api(`/api/calls/${c.id}/end`,{method:'POST',body:'{}'});}catch(e){}call=null;}
+});
+function pollSignals(){
+  clearInterval(signalTimer);
+  signalTimer=setInterval(async()=>{
+    if(!call)return;
+    try{
+      const d=await api(`/api/calls/${call.id}/signals?since=${lastSignal}`);
+      for(const s of d.signals||[]){
+        lastSignal=Math.max(lastSignal,s.id);
+        if(s.type==='offer'&&pc&&!pc.currentRemoteDescription){
+          await pc.setRemoteDescription(s.payload);
+          const ans=await pc.createAnswer();await pc.setLocalDescription(ans);
+          await signal('answer',ans);
+        }else if(s.type==='answer'&&pc&&!pc.currentRemoteDescription){
+          await pc.setRemoteDescription(s.payload);
+        }else if(s.type==='ice'&&pc){
+          try{await pc.addIceCandidate(s.payload);}catch(e){}
+        }else if(s.type==='hangup'){
+          showMsg('أنهى الطرف الآخر المكالمة.');await endCall(false);break;
+        }
+      }
+    }catch(e){}
+  },1500);
+}
+async function onAnswered(){
+  if(callAnswered||!call)return;callAnswered=true;
+  $('callStatus').textContent='المكالمة شغالة، والتسجيل يعمل.';
+  if(me.role==='teacher'){
+    startRecording();
+    if(!sessionConsumed){sessionConsumed=true;
+      try{const d=await api('/api/consumeSession',{method:'POST',body:JSON.stringify({studentId:call.studentId})});
+        if(d.needsRenewal)showMsg('هذه آخر حصة في الشهر. يلزم التجديد بعدها، وتم إعلام الإدارة والمدرّسة والطالب.');
+        loadAll().catch(()=>{});
+      }catch(e){}
+    }
+  }
+}
+function startRecording(){
+  try{
+    const tracks=[];
+    const ctx=new (window.AudioContext||window.webkitAudioContext)();
+    const dest=ctx.createMediaStreamDestination();
+    if(localStream)ctx.createMediaStreamSource(localStream).connect(dest);
+    if(remoteStream&&remoteStream.getAudioTracks().length)ctx.createMediaStreamSource(remoteStream).connect(dest);
+    dest.stream.getAudioTracks().forEach(t=>tracks.push(t));
+    const vt=(remoteStream&&remoteStream.getVideoTracks()[0])||(localStream&&localStream.getVideoTracks()[0]);
+    if(vt)tracks.push(vt);
+    const mime=MediaRecorder.isTypeSupported('video/webm')?'video/webm':'';
+    recorder=new MediaRecorder(new MediaStream(tracks),mime?{mimeType:mime}:undefined);
+    recChunks=[];recorder.ondataavailable=e=>{if(e.data.size)recChunks.push(e.data);};
+    recorder.start(1000);
+  }catch(e){recorder=null;}
+}
+async function uploadRecording(callId){
+  if(!recorder)return;
+  const blob=await new Promise(res=>{
+    recorder.onstop=()=>res(new Blob(recChunks,{type:recorder.mimeType||'video/webm'}));
+    try{recorder.stop();}catch(e){res(null);}
+  });
+  recorder=null;
+  if(!blob||!blob.size)return;
+  const init=await api('/api/recordings/init',{method:'POST',body:JSON.stringify({callId,contentType:blob.type||'video/webm'})});
+  const r=await fetch(API+init.uploadPath,{method:'PUT',headers:{authorization:'Bearer '+token,'content-type':blob.type||'video/webm'},body:blob});
+  if(!r.ok)throw new Error('upload failed');
+}
+async function endCall(notify=true){
+  if(!call){cleanupCall();return;}
+  const callId=call.id;
+  try{if(notify)await signal('hangup',{});}catch(e){}
+  try{await uploadRecording(callId);if(me&&me.role==='teacher')showMsg('انتهت المكالمة واترفع التسجيل للإدارة.');}
+  catch(e){showMsg('انتهت المكالمة، لكن تعذر رفع التسجيل.',false);}
+  try{await api(`/api/calls/${callId}/end`,{method:'POST',body:'{}'});}catch(e){}
+  cleanupCall();loadAll().catch(()=>{});
+}
+function cleanupCall(){
+  clearInterval(signalTimer);signalTimer=null;
+  if(pc){try{pc.close();}catch(e){}pc=null;}
+  if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
+  remoteStream=null;call=null;callAnswered=false;
+  $('callCard').classList.add('hidden');
+}
+$('hangupBtn').addEventListener('click',()=>endCall(true));
+$('muteBtn').addEventListener('click',e=>{
+  if(!localStream)return;const t=localStream.getAudioTracks()[0];if(!t)return;
+  t.enabled=!t.enabled;e.target.textContent=t.enabled?'كتم الصوت':'تشغيل الصوت';
+});
+$('camBtn').addEventListener('click',e=>{
+  if(!localStream)return;const t=localStream.getVideoTracks()[0];if(!t)return;
+  t.enabled=!t.enabled;e.target.textContent=t.enabled?'إيقاف الكاميرا':'تشغيل الكاميرا';
+});
+
+// Restore a still-valid session on reload.
+(async()=>{
+  if(!token)return;
+  try{const d=await api('/api/me');me=d.user;await enterApp();}
+  catch(e){token='';sessionStorage.removeItem('academyToken');}
+})();
+</script>
+</body>
+</html>
