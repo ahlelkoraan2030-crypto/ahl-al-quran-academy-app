@@ -190,6 +190,13 @@ export default {
       }
       const user = await auth(req,env);
       if(!user) return err('Sign in first',401);
+      // A deleted teacher/student loses access immediately, even with an
+      // old still-valid session token on their phone.
+      if(user.role==='teacher'||user.role==='student'){
+        const table=user.role==='teacher'?'teachers':'students';
+        const person=await env.DB.prepare(`SELECT id FROM ${table} WHERE id=?`).bind(user.personId).first();
+        if(!person) return err('Account deleted by administration',401);
+      }
       if(path==='/api/me') return json({ok:true,user:{role:user.role,personId:user.personId,name:user.name}});
       if(path==='/api/refresh' && req.method==='POST'){
         // Persistent sign-in: a still-valid session renews itself, so teacher and
@@ -293,6 +300,63 @@ export default {
         if(!r.meta.changes) return err('Person not found',404);
         return json({ok:true,phone});
       }
+      if(path==='/api/admin/edit-person' && req.method==='POST'){
+        if(user.role!=='admin') return err('Administration only',403);
+        const d=await body(req);
+        const {role,personId}=d;
+        if((role!=='teacher'&&role!=='student')||!personId) return err('role and personId are required');
+        const table=role==='teacher'?'teachers':'students';
+        const person=await env.DB.prepare(`SELECT * FROM ${table} WHERE id=?`).bind(personId).first();
+        if(!person) return err('Person not found',404);
+        const name=d.name!==undefined?String(d.name).trim():person.name;
+        if(!name) return err('name is required');
+        const phone=d.phone!==undefined?normalizePhone(d.phone):person.phone;
+        if(d.phone&&!validPhone(phone)) return err('Invalid phone number');
+        if(phone&&await phoneTaken(env,phone,role,personId)) return err('Phone number already registered',409);
+        let salt=person.pin_salt, hash=person.pin_hash;
+        if(d.pin){ salt=newSalt(); hash=await pinHash(d.pin,salt); }
+        if(role==='teacher'){
+          await env.DB.prepare('UPDATE teachers SET name=?,phone=?,pin_salt=?,pin_hash=? WHERE id=?').bind(name,phone,salt,hash,personId).run();
+          return json({ok:true,teacher:{id:personId,name,phone}});
+        }
+        const teacherId=d.teacherId!==undefined?d.teacherId:person.teacher_id;
+        const teacher=await env.DB.prepare('SELECT id FROM teachers WHERE id=?').bind(teacherId).first();
+        if(!teacher) return err('Teacher not found',404);
+        const quota=d.monthlyQuota!==undefined?Number(d.monthlyQuota)||0:person.monthly_quota;
+        await env.DB.prepare('UPDATE students SET name=?,phone=?,teacher_id=?,monthly_quota=?,pin_salt=?,pin_hash=? WHERE id=?')
+          .bind(name,phone,teacherId,quota,salt,hash,personId).run();
+        return json({ok:true,student:studentView(await getStudent(env,personId),true)});
+      }
+      if(path==='/api/admin/delete-person' && req.method==='POST'){
+        if(user.role!=='admin') return err('Administration only',403);
+        const {role,personId,confirm}=await body(req);
+        if(confirm!==true) return err('Confirmation required',400);
+        if((role!=='teacher'&&role!=='student')||!personId) return err('role and personId are required');
+        const table=role==='teacher'?'teachers':'students';
+        const person=await env.DB.prepare(`SELECT * FROM ${table} WHERE id=?`).bind(personId).first();
+        if(!person) return err('Person not found',404);
+        if(role==='teacher'){
+          const studentsOfTeacher=(await env.DB.prepare('SELECT COUNT(*) AS n FROM students WHERE teacher_id=?').bind(personId).first()).n;
+          if(studentsOfTeacher>0) return err('Teacher still has students; move or delete them first',409,{students:studentsOfTeacher});
+        }
+        // Permanent deletion: their recordings (files + rows), calls,
+        // signals and device tokens go too, and sign-in stops at once
+        // because the person row itself is removed.
+        const col=role==='teacher'?'teacher_id':'student_id';
+        const recs=(await env.DB.prepare(`SELECT * FROM recordings WHERE ${col}=?`).bind(personId).all()).results;
+        for(const rec of recs){
+          if(b2Configured(env)){
+            const upstream=await b2Fetch(env,'DELETE',rec.b2_key);
+            if(!upstream.ok&&upstream.status!==404) return err('Recording delete failed',502);
+          }
+        }
+        await env.DB.prepare(`DELETE FROM recordings WHERE ${col}=?`).bind(personId).run();
+        await env.DB.prepare(`DELETE FROM signals WHERE call_id IN (SELECT id FROM calls WHERE ${col}=?)`).bind(personId).run();
+        await env.DB.prepare(`DELETE FROM calls WHERE ${col}=?`).bind(personId).run();
+        await env.DB.prepare('DELETE FROM device_tokens WHERE role=? AND person_id=?').bind(role,personId).run();
+        await env.DB.prepare(`DELETE FROM ${table} WHERE id=?`).bind(personId).run();
+        return json({ok:true,deleted:personId,recordingsDeleted:recs.length});
+      }
       if(path==='/api/consumeSession' && req.method==='POST'){
         const {studentId}=await body(req); const s=await getStudent(env,studentId);
         if(!s) return err('Student not found',404);
@@ -311,7 +375,7 @@ export default {
         if(!(user.role==='admin'||(user.role==='teacher'&&user.personId===s.teacher_id))) return err("Not this student's teacher",403);
         const quota = monthlyQuota!==undefined?Number(monthlyQuota)||0:s.monthly_quota;
         await env.DB.prepare('UPDATE students SET monthly_used=0,month_key=?,monthly_quota=? WHERE id=?').bind(monthKey(),quota,studentId).run();
-        return json({ok:true,student:studentView(await getStudent(env,studentId),user.role==='admin'||await showPhoneEnabled(env))});
+        return json({ok:true,student:studentView(await getStudent(env,studentId),user.role==='admin')});
       }
       if(path==='/api/calls' && req.method==='POST'){
         // Calls start by tapping the paired person's name; the server links

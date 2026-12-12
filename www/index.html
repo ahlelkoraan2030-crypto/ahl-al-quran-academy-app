@@ -54,7 +54,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
 </style>
 </head>
 <body>
-<header><h1>أكاديمية أهل القرآن</h1><p>حصص خاصة بين المدرّسة والطالب، والتسجيل للإدارة فقط</p></header>
+<header><h1>أكاديمية أهل القرآن</h1><p>حصص خاصة بين المدرس والطالب، والتسجيل للإدارة فقط</p></header>
 <main>
 <div id="msg"></div>
 <div id="updateCard" class="card hidden" style="border-color:var(--gold)">
@@ -69,7 +69,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
   <label for="role">أنا</label>
   <select id="role">
     <option value="student">طالب</option>
-    <option value="teacher">مدرّسة</option>
+    <option value="teacher">مدرس</option>
     <option value="admin">إدارة</option>
   </select>
   <div id="nameWrap">
@@ -132,11 +132,11 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
 
   <div id="adminCard" class="card hidden">
     <h2>إعدادات الإدارة</h2>
-    <h3>إضافة مدرّسة وإصدار رمزها</h3>
-    <input id="newTeacherName" placeholder="اسم المدرّسة">
-    <input id="newTeacherPhone" placeholder="رقم تليفون المدرّسة 01xxxxxxxxx" inputmode="tel" style="margin-top:8px">
-    <input id="newTeacherPin" placeholder="رمز المدرّسة" inputmode="numeric" style="margin-top:8px">
-    <button id="addTeacherBtn">إضافة المدرّسة</button>
+    <h3>إضافة مدرس وإصدار رمزه</h3>
+    <input id="newTeacherName" placeholder="اسم المدرس">
+    <input id="newTeacherPhone" placeholder="رقم تليفون المدرس 01xxxxxxxxx" inputmode="tel" style="margin-top:8px">
+    <input id="newTeacherPin" placeholder="رمز المدرس" inputmode="numeric" style="margin-top:8px">
+    <button id="addTeacherBtn">إضافة المدرس</button>
     <h3>إضافة طالب وإصدار رمزه</h3>
     <input id="newStudentName" placeholder="اسم الطالب">
     <input id="newStudentPhone" placeholder="رقم تليفون الطالب 01xxxxxxxxx" inputmode="tel" style="margin-top:8px">
@@ -148,14 +148,14 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
     <button id="addStudentBtn">إضافة الطالب</button>
     <h3>تغيير رمز</h3>
     <div class="row">
-      <select id="resetRole"><option value="teacher">مدرّسة</option><option value="student">طالب</option></select>
+      <select id="resetRole"><option value="teacher">مدرس</option><option value="student">طالب</option></select>
       <select id="resetPerson"></select>
     </div>
     <input id="resetPin" placeholder="الرمز الجديد" inputmode="numeric" style="margin-top:8px">
     <button class="secondary" id="resetPinBtn">تغيير الرمز</button>
     <h3>رقم التليفون</h3>
     <div class="row">
-      <select id="phoneRole"><option value="teacher">مدرّسة</option><option value="student">طالب</option></select>
+      <select id="phoneRole"><option value="teacher">مدرس</option><option value="student">طالب</option></select>
       <select id="phonePerson"></select>
     </div>
     <input id="phoneValue" placeholder="رقم التليفون 01xxxxxxxxx" inputmode="tel" style="margin-top:8px">
@@ -163,9 +163,24 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
     <h3>إظهار أرقام التليفون</h3>
     <label style="display:flex;gap:8px;align-items:center;font-weight:600">
       <input type="checkbox" id="showPhoneToggle" style="width:auto">
-      إظهار الرقم كامل للمدرّسة والطالب
+      إظهار الرقم كامل للمدرس والطالب
     </label>
     <p class="muted">مقفول يعني الرقم عند الإدارة بس ويبان آخر رقمين للتأكد، ومفتوح يعني الرقم يبان كامل للطرفين، والتغيير يطبق فورًا.</p>
+    <h3>تعديل أو حذف شخص</h3>
+    <div class="row">
+      <select id="editRole"><option value="teacher">مدرس</option><option value="student">طالب</option></select>
+      <select id="editPerson"></select>
+    </div>
+    <input id="editName" placeholder="الاسم" style="margin-top:8px">
+    <input id="editPhone" placeholder="رقم التليفون 01xxxxxxxxx" inputmode="tel" style="margin-top:8px">
+    <input id="editPin" placeholder="كود جديد (اتركه فارغًا للإبقاء على الكود الحالي)" inputmode="numeric" style="margin-top:8px">
+    <div id="editStudentFields">
+      <select id="editTeacher" style="margin-top:8px"></select>
+      <input id="editQuota" placeholder="حصص الشهر" inputmode="numeric" type="number" min="0" style="margin-top:8px">
+    </div>
+    <button id="savePersonBtn">حفظ التعديل</button>
+    <button class="secondary" id="deletePersonBtn" style="color:#b3261e;border-color:#b3261e">حذف الشخص نهائيًا</button>
+    <p class="muted">الحذف نهائي ويلغي دخول الشخص فورًا ويمسح مكالماته وتسجيلاته، والمدرس اللي عنده طلاب لازم تنقل طلابه أو تحذفهم الأول.</p>
     <h3>تسجيلات المكالمات (الإدارة فقط)</h3>
     <p class="muted">الإدارة تقدر تمسح أي تسجيل في أي وقت، والمسح يشيل الملف نفسه من مخزن التسجيلات الخاص وما يرجعش.</p>
     <button class="secondary hidden" id="deleteAllRecsBtn" style="color:#b3261e;border-color:#b3261e">مسح كل التسجيلات</button>
@@ -177,7 +192,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
 <script>
 'use strict';
 const API='https://ahl-al-quran-academy-api.ahl-elkoraan-academy.workers.dev';
-const APP_VERSION=6;
+const APP_VERSION=7;
 const $=id=>document.getElementById(id);
 let me=null, token=localStorage.getItem('academyToken')||'';
 let students=[], teachers=[];
@@ -193,7 +208,7 @@ async function api(path,opts={}){
   return d;
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function roleAr(r){return r==='admin'?'الإدارة':r==='teacher'?'مدرّسة':'طالب';}
+function roleAr(r){return r==='admin'?'الإدارة':r==='teacher'?'مدرس':'طالب';}
 
 $('role').addEventListener('change',()=>{$('nameWrap').classList.toggle('hidden',$('role').value==='admin');});
 $('loginBtn').addEventListener('click',async()=>{
@@ -220,7 +235,7 @@ async function enterApp(){
   $('who').textContent=me.name;$('roleLabel').textContent=roleAr(me.role);
   $('adminCard').classList.toggle('hidden',me.role!=='admin');
   $('dialCard').classList.toggle('hidden',me.role==='admin');
-  $('dialHint').textContent=me.role==='teacher'?'اضغط مكالمة جنب اسم الطالب من قائمة طلابك تحت، والمكالمة جوه التطبيق بالإنترنت لطلابك بس وأرقامهم عند الإدارة بس.':'اضغط مكالمة جنب اسم مدرّستك، والمكالمة جوه التطبيق بالإنترنت ورقمها عند الإدارة بس.';
+  $('dialHint').textContent=me.role==='teacher'?'اضغط مكالمة جنب اسم الطالب من قائمة طلابك تحت، والمكالمة جوه التطبيق بالإنترنت لطلابك بس وأرقامهم عند الإدارة بس.':'اضغط مكالمة جنب اسم مدرسك، والمكالمة جوه التطبيق بالإنترنت ورقمه عند الإدارة بس.';
   $('studentsTitle').textContent=me.role==='student'?'حصصي':me.role==='teacher'?'طلابي':'الطلاب';
   await loadAll();startIncoming();setupNotifications();
   }finally{enteringApp=false;}
@@ -240,8 +255,8 @@ async function loadAll(){
 function renderMyTeacher(){
   const box=$('myTeacher');
   if(!myTeacher){box.innerHTML='';return;}
-  box.innerHTML=`<div class="student"><b>مدرّستي: ${esc(myTeacher.name)}</b>
-    ${myTeacher.phone?`<div class="muted" dir="ltr" style="text-align:right">${esc(myTeacher.phone)}</div>`:myTeacher.phoneLast2?`<div class="muted">رقمها عند الإدارة، وآخر رقمين للتأكد: <span dir="ltr">••• ${esc(myTeacher.phoneLast2)}</span></div>`:''}
+  box.innerHTML=`<div class="student"><b>مدرسي: ${esc(myTeacher.name)}</b>
+    ${myTeacher.phone?`<div class="muted" dir="ltr" style="text-align:right">${esc(myTeacher.phone)}</div>`:myTeacher.phoneLast2?`<div class="muted">رقمه عند الإدارة، وآخر رقمين للتأكد: <span dir="ltr">••• ${esc(myTeacher.phoneLast2)}</span></div>`:''}
     <div class="row"><button onclick="startCall(null,'voice')">مكالمة صوت</button>
     <button class="gold" onclick="startCall(null,'video')">صوت وصورة</button></div></div>`;
 }
@@ -252,7 +267,7 @@ function renderStudents(){
     <div class="student">
       <b>${esc(s.name)}</b> <span class="badge">باقي ${s.remaining} من ${s.monthlyQuota} حصة</span>
       ${s.phone?`<div class="muted" dir="ltr" style="text-align:right">${esc(s.phone)}</div>`:s.phoneLast2?`<div class="muted">رقمه عند الإدارة، وآخر رقمين للتأكد: <span dir="ltr">••• ${esc(s.phoneLast2)}</span></div>`:''}
-      ${s.needsRenewal?'<p class="warn">انتهت حصص الشهر. يلزم التجديد قبل مكالمة جديدة، وتم إعلام الإدارة والمدرّسة والطالب.</p>':''}
+      ${s.needsRenewal?'<p class="warn">انتهت حصص الشهر. يلزم التجديد قبل مكالمة جديدة، وتم إعلام الإدارة والمدرس والطالب.</p>':''}
       ${me.role==='teacher'?`<div class="row">
         <button ${s.needsRenewal?'disabled':''} onclick="startCall('${s.id}','voice')">مكالمة صوت</button>
         <button class="gold" ${s.needsRenewal?'disabled':''} onclick="startCall('${s.id}','video')">صوت وصورة</button>
@@ -267,9 +282,45 @@ window.renew=async id=>{
   catch(e){showMsg('تعذر التجديد.',false);}
 };
 function renderAdminLists(){
-  $('newStudentTeacher').innerHTML=teachers.map(t=>`<option value="${t.id}">${esc(t.name)}${t.phone?' — '+esc(t.phone):''}</option>`).join('')||'<option value="">أضف مدرّسة أولًا</option>';
-  fillResetPeople();fillPhonePeople();
+  $('newStudentTeacher').innerHTML=teachers.map(t=>`<option value="${t.id}">${esc(t.name)}${t.phone?' — '+esc(t.phone):''}</option>`).join('')||'<option value="">أضف مدرس أولًا</option>';
+  fillResetPeople();fillPhonePeople();fillEditPeople();
 }
+function fillEditPeople(){
+  const isStudent=$('editRole').value==='student';
+  const list=isStudent?students:teachers;
+  const prev=$('editPerson').value;
+  $('editPerson').innerHTML=list.map(p=>`<option value="${p.id}">${esc(p.name)}${p.phone?' — '+esc(p.phone):''}</option>`).join('');
+  if(list.some(p=>p.id===prev))$('editPerson').value=prev;
+  $('editTeacher').innerHTML=teachers.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('');
+  $('editStudentFields').classList.toggle('hidden',!isStudent);
+  const cur=list.find(p=>p.id===$('editPerson').value);
+  $('editName').value=cur?cur.name:'';
+  $('editPhone').value=cur&&cur.phone?cur.phone:'';
+  $('editPin').value='';
+  if(isStudent&&cur){$('editTeacher').value=cur.teacherId;$('editQuota').value=cur.monthlyQuota;}
+}
+$('editRole').addEventListener('change',fillEditPeople);
+$('editPerson').addEventListener('change',fillEditPeople);
+$('savePersonBtn').addEventListener('click',async()=>{
+  const role=$('editRole').value;
+  const payload={role,personId:$('editPerson').value,name:$('editName').value.trim(),phone:$('editPhone').value.trim()};
+  if($('editPin').value.trim())payload.pin=$('editPin').value.trim();
+  if(role==='student'){payload.teacherId=$('editTeacher').value;payload.monthlyQuota=Number($('editQuota').value)||0;}
+  try{await api('/api/admin/edit-person',{method:'POST',body:JSON.stringify(payload)});
+  await loadAll();showMsg('تم حفظ تعديل البيانات.');}
+  catch(e){showMsg(e.status===409?'رقم التليفون مسجل لشخص تاني في الأكاديمية.':'تعذر حفظ التعديل. تأكد من الاسم ورقم التليفون.',false);}
+});
+$('deletePersonBtn').addEventListener('click',async()=>{
+  const role=$('editRole').value;
+  const list=role==='student'?students:teachers;
+  const cur=list.find(p=>p.id===$('editPerson').value);
+  if(!cur){showMsg('اختر الشخص الأول.',false);return;}
+  if(!confirm('متأكد إنك عايز تحذف «'+cur.name+'» نهائيًا؟ دخوله هيتلغي فورًا ومكالماته وتسجيلاته هتتمسح وما ترجعش.'))return;
+  if(!confirm('تأكيد أخير: حذف «'+cur.name+'» نهائيًا؟'))return;
+  try{await api('/api/admin/delete-person',{method:'POST',body:JSON.stringify({role,personId:cur.id,confirm:true})});
+  await loadAll();showMsg('تم حذف الشخص نهائيًا وإلغاء دخوله.');}
+  catch(e){showMsg(e.status===409?'المدرس ده لسه عنده طلاب، انقل طلابه لمدرس تاني أو احذفهم الأول وبعدين احذفه.':'تعذر حذف الشخص. حاول مرة أخرى.',false);}
+});
 function fillResetPeople(){
   const list=$('resetRole').value==='teacher'?teachers:students;
   $('resetPerson').innerHTML=list.map(p=>`<option value="${p.id}">${esc(p.name)}${p.phone?' — '+esc(p.phone):''}</option>`).join('');
@@ -290,17 +341,17 @@ $('savePhoneBtn').addEventListener('click',async()=>{
 });
 $('addTeacherBtn').addEventListener('click',async()=>{
   try{await api('/api/admin/teachers',{method:'POST',body:JSON.stringify({name:$('newTeacherName').value.trim(),phone:$('newTeacherPhone').value.trim(),pin:$('newTeacherPin').value.trim()})});
-  $('newTeacherName').value='';$('newTeacherPhone').value='';$('newTeacherPin').value='';await loadAll();showMsg('تمت إضافة المدرّسة وإصدار رمزها.');}
-  catch(e){showMsg(e.status===409?'رقم التليفون مسجل لشخص تاني في الأكاديمية.':'تعذر إضافة المدرّسة. تأكد من الاسم ورقم التليفون والرمز.',false);}
+  $('newTeacherName').value='';$('newTeacherPhone').value='';$('newTeacherPin').value='';await loadAll();showMsg('تمت إضافة المدرس وإصدار رمزه.');}
+  catch(e){showMsg(e.status===409?'رقم التليفون مسجل لشخص تاني في الأكاديمية.':'تعذر إضافة المدرس. تأكد من الاسم ورقم التليفون والرمز.',false);}
 });
 $('addStudentBtn').addEventListener('click',async()=>{
   try{await api('/api/admin/students',{method:'POST',body:JSON.stringify({name:$('newStudentName').value.trim(),phone:$('newStudentPhone').value.trim(),teacherId:$('newStudentTeacher').value,pin:$('newStudentPin').value.trim(),monthlyQuota:Number($('newStudentQuota').value)||0})});
   $('newStudentName').value='';$('newStudentPhone').value='';$('newStudentPin').value='';$('newStudentQuota').value='';await loadAll();showMsg('تمت إضافة الطالب وإصدار رمزه.');}
-  catch(e){showMsg(e.status===409?'رقم التليفون مسجل لشخص تاني في الأكاديمية.':'تعذر إضافة الطالب. تأكد من البيانات والمدرّسة.',false);}
+  catch(e){showMsg(e.status===409?'رقم التليفون مسجل لشخص تاني في الأكاديمية.':'تعذر إضافة الطالب. تأكد من البيانات والمدرس.',false);}
 });
 $('showPhoneToggle').addEventListener('change',async e=>{
   try{const d=await api('/api/admin/settings',{method:'POST',body:JSON.stringify({showPhone:e.target.checked})});
-  showMsg(d.showPhone?'تم فتح إظهار الرقم كامل للمدرّسة والطالب.':'تم قفل إظهار الرقم، الرقم عند الإدارة بس.');}
+  showMsg(d.showPhone?'تم فتح إظهار الرقم كامل للمدرس والطالب.':'تم قفل إظهار الرقم، الرقم عند الإدارة بس.');}
   catch(err){e.target.checked=!e.target.checked;showMsg('تعذر تغيير إعداد إظهار الرقم.',false);}
 });
 $('resetPinBtn').addEventListener('click',async()=>{
@@ -313,7 +364,7 @@ function renderRecordings(rows){
   $('deleteAllRecsBtn').classList.toggle('hidden',!rows.length);
   if(!rows.length){box.innerHTML='<p class="muted">لا توجد تسجيلات بعد.</p>';return;}
   const sName=id=>(students.find(s=>s.id===id)||{}).name||'طالب';
-  const tName=id=>(teachers.find(t=>t.id===id)||{}).name||'مدرّسة';
+  const tName=id=>(teachers.find(t=>t.id===id)||{}).name||'مدرس';
   box.innerHTML=rows.map(r=>`<div class="rec"><b>${esc(sName(r.student_id))}</b> مع ${esc(tName(r.teacher_id))}
     <div class="muted">${new Date(r.created_at).toLocaleString('ar-EG')} — ${r.status==='stored'?'محفوظ':'قيد الرفع'}</div>
     <div class="row">${r.status==='stored'?`<button class="secondary" onclick="playRec('${r.id}',this)">تشغيل التسجيل</button>`:''}
@@ -481,7 +532,7 @@ async function renegotiate(){
 }
 window.startCall=async(studentId,mode)=>{
   clearMsg();
-  peerName=me.role==='student'?(myTeacher?myTeacher.name:'مدرّستي')
+  peerName=me.role==='student'?(myTeacher?myTeacher.name:'مدرسي')
     :((students.find(s=>s.id===studentId)||{}).name||'الطالب');
   showCallScreen('جارٍ الاتصال…');
   try{
@@ -499,8 +550,8 @@ window.startCall=async(studentId,mode)=>{
     },60000);
   }catch(e){
     stopTones();
-    if(e.data&&e.data.needsRenewal){showMsg('انتهت حصص الشهر. يلزم التجديد قبل مكالمة جديدة، وتم إعلام الإدارة والمدرّسة والطالب.',false);loadAll().catch(()=>{});}
-    else if(e.status===403)showMsg('المكالمة دي مش مسموحة جوه التطبيق. المدرّسة ترن على طلابها بس والطالب يرن على مدرّسته بس.',false);
+    if(e.data&&e.data.needsRenewal){showMsg('انتهت حصص الشهر. يلزم التجديد قبل مكالمة جديدة، وتم إعلام الإدارة والمدرس والطالب.',false);loadAll().catch(()=>{});}
+    else if(e.status===403)showMsg('المكالمة دي مش مسموحة جوه التطبيق. المدرس يرن على طلابه بس والطالب يرن على مدرسه بس.',false);
     else showMsg('تعذر بدء المكالمة. تأكد من إذن الميكروفون والكاميرا.',false);
     cleanupCall();
   }
@@ -647,7 +698,7 @@ async function onAnswered(){
     startRecording();
     if(!sessionConsumed){sessionConsumed=true;
       try{const d=await api('/api/consumeSession',{method:'POST',body:JSON.stringify({studentId:call.studentId})});
-        if(d.needsRenewal)showMsg('هذه آخر حصة في الشهر. يلزم التجديد بعدها، وتم إعلام الإدارة والمدرّسة والطالب.');
+        if(d.needsRenewal)showMsg('هذه آخر حصة في الشهر. يلزم التجديد بعدها، وتم إعلام الإدارة والمدرس والطالب.');
         loadAll().catch(()=>{});
       }catch(e){}
     }
