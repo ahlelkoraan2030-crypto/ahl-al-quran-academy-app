@@ -10,3 +10,4 @@ CREATE INDEX IF NOT EXISTS idx_signals_call ON signals(call_id,id);
 CREATE INDEX IF NOT EXISTS idx_recordings_created ON recordings(created_at);
 CREATE TABLE IF NOT EXISTS device_tokens (token TEXT PRIMARY KEY, role TEXT NOT NULL, person_id TEXT NOT NULL, platform TEXT, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_device_tokens_person ON device_tokens(role,person_id);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
