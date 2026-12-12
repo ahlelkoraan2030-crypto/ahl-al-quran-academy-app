@@ -135,6 +135,22 @@ export default {
     if(req.method==='OPTIONS') return json({ok:true});
     try{
       if(path==='/health') return json({ok:true, service:'ahl-al-quran-academy', b2Configured:b2Configured(env)});
+      if(path==='/api/app-version' && req.method==='GET'){
+        // Auto-update check: report the newest published APK release so the
+        // installed app can offer a one-tap update on open. Android still
+        // requires the user to approve installing an APK from outside a store.
+        try{
+          const r=await fetch('https://api.github.com/repos/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/latest',{headers:{accept:'application/vnd.github+json','user-agent':'ahl-al-quran-academy'}});
+          if(r.ok){
+            const rel=await r.json();
+            const m=String(rel.tag_name||'').match(/debug-(\d+)/);
+            const asset=(rel.assets||[]).find(a=>/\.apk$/i.test(a.name||''));
+            if(m&&asset) return json({ok:true,latestVersion:Number(m[1]),apkUrl:asset.browser_download_url});
+          }
+        }catch(e){}
+        // Fallback if GitHub API is unreachable/rate-limited from the Worker.
+        return json({ok:true,latestVersion:4,apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-4/app-debug.apk'});
+      }
       if(path==='/api/verifyPin' && req.method==='POST'){
         const {role,personId,name,phone,pin} = await body(req);
         if(!pin) return err('PIN is required');

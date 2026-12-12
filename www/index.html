@@ -36,6 +36,12 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
 <header><h1>أكاديمية أهل القرآن</h1><p>حصص خاصة بين المدرّسة والطالب، والتسجيل للإدارة فقط</p></header>
 <main>
 <div id="msg"></div>
+<div id="updateCard" class="card hidden" style="border-color:var(--gold)">
+  <h2>في نسخة أحدث من التطبيق</h2>
+  <p class="muted" id="updateText"></p>
+  <button class="gold" id="updateBtn" style="width:100%">تنزيل التحديث وتثبيته</button>
+  <p class="muted">هيتنزل ملف التحديث، وبعد ما يخلص اضغط عليه ووافق على التثبيت فوق النسخة الحالية من غير ما تمسح التطبيق، وبياناتك ودخولك هيفضلوا زي ما هم.</p>
+</div>
 
 <section id="loginCard" class="card">
   <h2>تسجيل الدخول</h2>
@@ -138,6 +144,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
 <script>
 'use strict';
 const API='https://ahl-al-quran-academy-api.ahl-elkoraan-academy.workers.dev';
+const APP_VERSION=4;
 const $=id=>document.getElementById(id);
 let me=null, token=localStorage.getItem('academyToken')||'';
 let students=[], teachers=[];
@@ -172,7 +179,10 @@ $('loginBtn').addEventListener('click',async()=>{
 $('logoutBtn').addEventListener('click',()=>{endCall(false);stopIncoming();token='';me=null;localStorage.removeItem('academyToken');$('appCard').classList.add('hidden');$('loginCard').classList.remove('hidden');});
 $('refreshBtn').addEventListener('click',()=>loadAll().catch(e=>showMsg('تعذر التحديث.',false)));
 
+let enteringApp=false;
 async function enterApp(){
+  if(enteringApp)return;enteringApp=true;
+  try{
   $('loginCard').classList.add('hidden');$('appCard').classList.remove('hidden');
   $('who').textContent=me.name;$('roleLabel').textContent=roleAr(me.role);
   $('adminCard').classList.toggle('hidden',me.role!=='admin');
@@ -181,6 +191,7 @@ async function enterApp(){
   $('joinWrap').classList.toggle('hidden',me.role==='admin');
   $('studentsTitle').textContent=me.role==='student'?'حصصي':me.role==='teacher'?'طلابي':'الطلاب';
   await loadAll();startIncoming();setupNotifications();
+  }finally{enteringApp=false;}
 }
 let myTeacher=null;
 async function loadAll(){
@@ -351,9 +362,23 @@ function stopRinging(){
   if(ringCtx){try{ringCtx.close();}catch(e){}ringCtx=null;}
   if(navigator.vibrate)navigator.vibrate(0);
 }
+// Push registration must stay OFF until google-services.json is added to the
+// Android build: calling Push.register() without Firebase config crashes the
+// native app on student/teacher sign-in. In-app ringing works without it.
+const PUSH_CONFIGURED=false;
+let notificationsSetupDone=false;
 async function setupNotifications(){
-  try{if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission();}catch(e){}
-  // Native push (FCM) when the Android build includes Firebase config; guarded otherwise.
+  if(notificationsSetupDone)return;notificationsSetupDone=true;
+  const native=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+  // Ask for web notification permission once ever, and never inside the
+  // Android WebView, where repeated prompts spam the user on every sign-in.
+  try{
+    if(!native&&'Notification' in window&&Notification.permission==='default'&&!localStorage.getItem('academyNotifAsked')){
+      localStorage.setItem('academyNotifAsked','1');
+      await Notification.requestPermission();
+    }
+  }catch(e){}
+  if(!PUSH_CONFIGURED||!native)return;
   try{
     const Push=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.PushNotifications;
     if(!Push||!me||me.role==='admin')return;
@@ -369,26 +394,37 @@ async function setupNotifications(){
     await Push.register();
   }catch(e){/* no Firebase config in this build yet: in-app ringing still works */}
 }
+let incomingCheckBusy=false,incomingFailures=0,ringStopTimer=null;
 function startIncoming(){
   stopIncoming();
   if(!me||me.role==='admin')return;
   const check=async()=>{
-    if(call||!token)return;
+    if(call||!token||incomingCheckBusy)return;
+    incomingCheckBusy=true;
     try{
       const d=await api('/api/my-calls');
+      incomingFailures=0;
       const c=(d.calls||[])[0];
       if(c&&(!pendingIncoming||pendingIncoming.id!==c.id)){
         pendingIncoming=c;
         $('incomingText').textContent=(c.mode==='video'?'مكالمة صوت وصورة':'مكالمة صوت')+' واردة الآن.';
         $('incomingCard').classList.remove('hidden');
         startRinging();
+        clearTimeout(ringStopTimer);
+        ringStopTimer=setTimeout(stopRinging,60000);
       }
       if(!c&&pendingIncoming){pendingIncoming=null;$('incomingCard').classList.add('hidden');stopRinging();}
-    }catch(e){/* older Worker without /api/my-calls: manual join by call number still works */}
+    }catch(e){incomingFailures++;}
+    finally{
+      incomingCheckBusy=false;
+      // Back off on repeated failures instead of hammering the server.
+      const delay=Math.min(4000*Math.pow(2,incomingFailures),60000);
+      incomingTimer=setTimeout(check,delay);
+    }
   };
-  check();incomingTimer=setInterval(check,4000);
+  check();
 }
-function stopIncoming(){if(incomingTimer)clearInterval(incomingTimer);incomingTimer=null;}
+function stopIncoming(){if(incomingTimer)clearTimeout(incomingTimer);incomingTimer=null;clearTimeout(ringStopTimer);}
 $('answerBtn').addEventListener('click',async()=>{
   stopRinging();
   if(!pendingIncoming)return;
@@ -491,6 +527,18 @@ $('camBtn').addEventListener('click',e=>{
   t.enabled=!t.enabled;e.target.textContent=t.enabled?'إيقاف الكاميرا':'تشغيل الكاميرا';
 });
 
+// Auto-update: check once on open whether a newer APK is published, and
+// offer a one-tap download. Android requires the user to approve the install.
+(async()=>{
+  try{
+    const d=await api('/api/app-version');
+    if(d.latestVersion>APP_VERSION&&d.apkUrl){
+      $('updateText').textContent='نسختك الحالية '+APP_VERSION+' وفي نسخة '+d.latestVersion+' أحدث فيها إصلاحات.';
+      $('updateCard').classList.remove('hidden');
+      $('updateBtn').addEventListener('click',()=>{window.open(d.apkUrl,'_system')||(location.href=d.apkUrl);});
+    }
+  }catch(e){}
+})();
 // Restore a still-valid session on reload.
 (async()=>{
   if(!token)return;
