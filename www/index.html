@@ -192,7 +192,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
 <script>
 'use strict';
 const API='https://ahl-al-quran-academy-api.ahl-elkoraan-academy.workers.dev';
-const APP_VERSION=8;
+const APP_VERSION=9;
 const $=id=>document.getElementById(id);
 let me=null, token=localStorage.getItem('academyToken')||'';
 let students=[], teachers=[];
@@ -359,6 +359,7 @@ $('resetPinBtn').addEventListener('click',async()=>{
   $('resetPin').value='';showMsg('تم تغيير الرمز.');}
   catch(e){showMsg('تعذر تغيير الرمز.',false);}
 });
+function fmtDuration(sec){sec=Math.max(0,Math.round(sec||0));return String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');}
 function renderRecordings(rows){
   const box=$('recordings');
   $('deleteAllRecsBtn').classList.toggle('hidden',!rows.length);
@@ -366,7 +367,7 @@ function renderRecordings(rows){
   const sName=id=>(students.find(s=>s.id===id)||{}).name||'طالب';
   const tName=id=>(teachers.find(t=>t.id===id)||{}).name||'مدرس';
   box.innerHTML=rows.map(r=>`<div class="rec"><b>${esc(sName(r.student_id))}</b> مع ${esc(tName(r.teacher_id))}
-    <div class="muted">${new Date(r.created_at).toLocaleString('ar-EG')} — ${r.status==='stored'?'محفوظ':'قيد الرفع'}</div>
+    <div class="muted">${new Date(r.created_at).toLocaleString('ar-EG')} — ${r.status==='stored'?'محفوظ':'قيد الرفع'}${r.duration_seconds?' — مدة التسجيل '+fmtDuration(r.duration_seconds):''}${r.size_bytes?' — '+(r.size_bytes/1024).toFixed(0)+' كيلوبايت':''}</div>
     <div class="row">${r.status==='stored'?`<button class="secondary" onclick="playRec('${r.id}',this)">تشغيل التسجيل</button>`:''}
     <button class="secondary" style="color:#b3261e;border-color:#b3261e" onclick="deleteRec('${r.id}',this)">مسح التسجيل</button></div><span></span></div>`).join('');
 }
@@ -388,7 +389,18 @@ $('deleteAllRecsBtn').addEventListener('click',async()=>{
 window.playRec=async(id,btn)=>{
   btn.disabled=true;
   try{const d=await api('/api/getRecordingUrl',{method:'POST',body:JSON.stringify({recordingId:id})});
-  btn.closest('.rec').querySelector('span').innerHTML=`<audio controls autoplay src="${d.url}"></audio>`;}
+  const holder=btn.closest('.rec').querySelector('span');
+  holder.innerHTML=`<audio controls autoplay src="${d.url}"></audio>`;
+  const player=holder.querySelector('audio');
+  // WebM recordings often carry no duration metadata, so the player shows
+  // 00:00. Seeking far ahead once forces it to compute the real duration.
+  player.addEventListener('loadedmetadata',()=>{
+    if(!isFinite(player.duration)||player.duration===0){
+      const fix=()=>{player.removeEventListener('seeked',fix);try{player.currentTime=0;}catch(e){}player.play().catch(()=>{});};
+      player.addEventListener('seeked',fix);
+      try{player.currentTime=1e7;}catch(e){}
+    }
+  });}
   catch(e){showMsg('تعذر تشغيل التسجيل.',false);}
   finally{btn.disabled=false;}
 };
@@ -488,10 +500,28 @@ async function setCallAudioActive(active){
 }
 
 async function signal(type,payload){await api(`/api/calls/${call.id}/signal`,{method:'POST',body:JSON.stringify({type,payload})});}
+let sharedAudioCtx=null;
+function ensureAudioContext(){
+  try{
+    if(!sharedAudioCtx)sharedAudioCtx=new (window.AudioContext||window.webkitAudioContext)();
+    if(sharedAudioCtx.state==='suspended')sharedAudioCtx.resume().catch(()=>{});
+  }catch(e){}
+  return sharedAudioCtx;
+}
 async function setupMedia(mode){
   callMode=mode;facingMode='user';videoOn=(mode==='video');peerVideoOn=(mode==='video');
   muted=false;speakerOn=(mode==='video');remoteVideoLive=false;videoSender=null;pendingIce=[];
-  localStream=await navigator.mediaDevices.getUserMedia({audio:true,video:videoOn?{facingMode}:false});
+  ensureAudioContext();
+  try{
+    localStream=await navigator.mediaDevices.getUserMedia({audio:true,video:videoOn?{facingMode}:false});
+  }catch(e){
+    if(!videoOn)throw e;
+    // Camera denied/busy must not kill the call (or its ringing): fall back
+    // to audio-only so the other phone still rings and can answer.
+    videoOn=false;peerVideoOn=false;callMode='voice';speakerOn=false;
+    localStream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+    showMsg('تعذر فتح الكاميرا، فالمكالمة هتكمل صوت بس. تأكد من إذن الكاميرا للتطبيق.',false);
+  }
   $('localVideo').srcObject=localStream;
   remoteStream=new MediaStream();$('remoteVideo').srcObject=remoteStream;
   pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
@@ -536,10 +566,13 @@ window.startCall=async(studentId,mode)=>{
     :((students.find(s=>s.id===studentId)||{}).name||'الطالب');
   showCallScreen('جارٍ الاتصال…');
   try{
-    const d=await api('/api/calls',{method:'POST',body:JSON.stringify({studentId,mode})});
+    // Prepare mic/camera first: creating the call first meant the 60s
+    // ringing window (and the offer the other phone waits for) could be
+    // eaten by the camera permission prompt, so video calls never rang.
+    await setupMedia(mode);
+    const d=await api('/api/calls',{method:'POST',body:JSON.stringify({studentId,mode:callMode})});
     call=d.call;if(d.call.peerName)peerName=d.call.peerName;
     sessionConsumed=false;callAnswered=false;lastSignal=0;
-    await setupMedia(mode);
     setCallStatus('بيرن…');
     startTones('ringback');
     const offer=await pc.createOffer();await pc.setLocalDescription(offer);
@@ -602,7 +635,13 @@ function startIncoming(){
   stopIncoming();
   if(!me||me.role==='admin')return;
   const check=async()=>{
-    if(call||!token||incomingCheckBusy)return;
+    if(incomingCheckBusy)return;
+    if(call||!token){
+      // Keep polling alive during a call: returning without rescheduling
+      // killed incoming-call detection after the first call ended, so the
+      // next call (e.g. video after a voice call) never rang on this phone.
+      incomingTimer=setTimeout(check,4000);return;
+    }
     incomingCheckBusy=true;
     try{
       const d=await api('/api/my-calls');
@@ -704,31 +743,47 @@ async function onAnswered(){
     }
   }
 }
+let recStartedAt=0,recStartTimer=null;
 function startRecording(){
+  if(recorder)return;
+  // If the connection reported "connected" before the remote audio track
+  // arrived, wait briefly so both voices are in the recording.
+  if(!remoteStream||!remoteStream.getAudioTracks().length){
+    clearTimeout(recStartTimer);
+    recStartTimer=setTimeout(()=>{if(call&&callAnswered)startRecording();},1000);
+    return;
+  }
   try{
     const tracks=[];
-    const ctx=new (window.AudioContext||window.webkitAudioContext)();
+    // Reuse the context created during the call/answer tap and resume it:
+    // a fresh AudioContext created on answer is suspended in the WebView,
+    // which produced a silent/empty recording with 00:00 duration.
+    const ctx=ensureAudioContext();
     const dest=ctx.createMediaStreamDestination();
-    if(localStream)ctx.createMediaStreamSource(localStream).connect(dest);
-    if(remoteStream&&remoteStream.getAudioTracks().length)ctx.createMediaStreamSource(remoteStream).connect(dest);
+    if(localStream&&localStream.getAudioTracks().length)ctx.createMediaStreamSource(localStream).connect(dest);
+    ctx.createMediaStreamSource(remoteStream).connect(dest);
     dest.stream.getAudioTracks().forEach(t=>tracks.push(t));
-    const vt=(remoteStream&&remoteStream.getVideoTracks()[0])||(localStream&&localStream.getVideoTracks()[0]);
+    const vt=callMode==='video'?((remoteStream&&remoteStream.getVideoTracks()[0])||(localStream&&localStream.getVideoTracks()[0])):null;
     if(vt)tracks.push(vt);
-    const mime=MediaRecorder.isTypeSupported('video/webm')?'video/webm':'';
-    recorder=new MediaRecorder(new MediaStream(tracks),mime?{mimeType:mime}:undefined);
+    const candidates=vt?['video/webm;codecs=vp8,opus','video/webm']:['audio/webm;codecs=opus','audio/webm','video/webm'];
+    const mime=candidates.find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'';
+    recorder=new MediaRecorder(new MediaStream(tracks),mime?{mimeType:mime,audioBitsPerSecond:64000}:undefined);
     recChunks=[];recorder.ondataavailable=e=>{if(e.data.size)recChunks.push(e.data);};
     recorder.start(1000);
+    recStartedAt=Date.now();
   }catch(e){recorder=null;}
 }
 async function uploadRecording(callId){
+  clearTimeout(recStartTimer);
   if(!recorder)return;
+  const durationSeconds=recStartedAt?Math.max(1,Math.round((Date.now()-recStartedAt)/1000)):0;
   const blob=await new Promise(res=>{
-    recorder.onstop=()=>res(new Blob(recChunks,{type:recorder.mimeType||'video/webm'}));
-    try{recorder.stop();}catch(e){res(null);}
+    recorder.onstop=()=>res(new Blob(recChunks,{type:recorder.mimeType||'audio/webm'}));
+    try{if(recorder.state==='recording')recorder.requestData();recorder.stop();}catch(e){res(null);}
   });
-  recorder=null;
-  if(!blob||!blob.size)return;
-  const init=await api('/api/recordings/init',{method:'POST',body:JSON.stringify({callId,contentType:blob.type||'video/webm'})});
+  recorder=null;recStartedAt=0;
+  if(!blob||!blob.size)throw new Error('empty recording');
+  const init=await api('/api/recordings/init',{method:'POST',body:JSON.stringify({callId,contentType:blob.type||'audio/webm',durationSeconds,sizeBytes:blob.size})});
   const r=await fetch(API+init.uploadPath,{method:'PUT',headers:{authorization:'Bearer '+token,'content-type':blob.type||'video/webm'},body:blob});
   if(!r.ok)throw new Error('upload failed');
 }
@@ -752,6 +807,7 @@ function cleanupCall(){
   remoteVideoLive=false;videoSender=null;pendingIce=[];
   $('remoteVideo').srcObject=null;$('localVideo').srcObject=null;
   $('callCard').classList.add('hidden');
+  if(me&&me.role!=='admin'&&token)startIncoming();
 }
 $('hangupBtn').addEventListener('click',()=>endCall(true));
 $('muteBtn').addEventListener('click',()=>{

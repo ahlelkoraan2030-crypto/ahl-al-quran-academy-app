@@ -433,14 +433,14 @@ export default {
         return json({ok:true,call:{id:call.id,teacherId:call.teacher_id,studentId:call.student_id,mode:call.mode,status:call.status,peerName:peerRow?peerRow.name:null}});
       }
       if(path==='/api/recordings/init'&&req.method==='POST'){
-        const {callId,contentType}=await body(req);
+        const {callId,contentType,durationSeconds,sizeBytes}=await body(req);
         const call=await env.DB.prepare('SELECT * FROM calls WHERE id=?').bind(callId).first();
         if(!call) return err('Call not found',404);
         const isParty=(user.role==='teacher'&&user.personId===call.teacher_id)||(user.role==='student'&&user.personId===call.student_id);
         if(!isParty&&user.role!=='admin') return err('Private call recording',403);
         const id=crypto.randomUUID(); const key=`recordings/${call.student_id}/${id}.webm`;
-        await env.DB.prepare('INSERT INTO recordings(id,call_id,teacher_id,student_id,b2_key,content_type,status,created_at) VALUES(?,?,?,?,?,?,?,?)')
-          .bind(id,call.id,call.teacher_id,call.student_id,key,contentType||'video/webm','pending',Date.now()).run();
+        await env.DB.prepare('INSERT INTO recordings(id,call_id,teacher_id,student_id,b2_key,content_type,status,created_at,duration_seconds,size_bytes) VALUES(?,?,?,?,?,?,?,?,?,?)')
+          .bind(id,call.id,call.teacher_id,call.student_id,key,contentType||'audio/webm','pending',Date.now(),Math.max(0,Math.round(Number(durationSeconds)||0)),Math.max(0,Math.round(Number(sizeBytes)||0))).run();
         return json({ok:true,recordingId:id,uploadPath:`/api/recordings/${id}/upload`,b2Configured:b2Configured(env)});
       }
       const upMatch=path.match(/^\/api\/recordings\/([^/]+)\/upload$/);
@@ -451,14 +451,15 @@ export default {
         if(!isParty&&user.role!=='admin') return err('Private call recording',403);
         if(!b2Configured(env)) return err('B2 is not configured',503,{code:'b2_not_configured'});
         const uploadBody=await req.arrayBuffer();
+        if(!uploadBody.byteLength) return err('Empty recording upload',400);
         const upstream=await b2Fetch(env,'PUT',rec.b2_key,uploadBody,rec.content_type);
         if(!upstream.ok){ const t=await upstream.text(); const m=t.match(/<Code>([^<]+)<\/Code>/); return err('Recording upload failed',502,{upstreamStatus:upstream.status,upstreamCode:m?m[1]:null}); }
-        await env.DB.prepare("UPDATE recordings SET status='stored' WHERE id=?").bind(rec.id).run();
+        await env.DB.prepare("UPDATE recordings SET status='stored',size_bytes=? WHERE id=?").bind(uploadBody.byteLength,rec.id).run();
         return json({ok:true,recordingId:rec.id,status:'stored'});
       }
       if(path==='/api/recordings'&&req.method==='GET'){
         if(user.role!=='admin') return err('Administration only',403);
-        const rows=(await env.DB.prepare('SELECT id,call_id,teacher_id,student_id,status,created_at FROM recordings ORDER BY created_at DESC LIMIT 200').all()).results;
+        const rows=(await env.DB.prepare('SELECT id,call_id,teacher_id,student_id,status,created_at,duration_seconds,size_bytes FROM recordings ORDER BY created_at DESC LIMIT 200').all()).results;
         return json({ok:true,recordings:rows});
       }
       // Administration can delete recordings at any time: the file is removed
