@@ -5,7 +5,8 @@
   "description": "أكاديمية أهل القرآن — حصص خاصة بين المدرس والطالب مع تسجيل للإدارة فقط",
   "scripts": {
     "sync": "npx cap sync",
-    "build:debug": "npx cap sync android && cd android && ./gradlew assembleDebug"
+    "build:debug": "npx cap sync android && cd android && ./gradlew assembleDebug",
+    "postinstall": "node scripts/install-icon.js"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.0",
