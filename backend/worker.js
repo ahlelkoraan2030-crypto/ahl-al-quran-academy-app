@@ -146,16 +146,15 @@ export default {
         // installed app can offer a one-tap update on open. Android still
         // requires the user to approve installing an APK from outside a store.
         try{
-          const r=await fetch('https://api.github.com/repos/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/latest',{headers:{accept:'application/vnd.github+json','user-agent':'ahl-al-quran-academy'}});
-          if(r.ok){
-            const rel=await r.json();
-            const m=String(rel.tag_name||'').match(/debug-(\d+)/);
-            const asset=(rel.assets||[]).find(a=>/\.apk$/i.test(a.name||''));
-            if(m&&asset) return json({ok:true,latestVersion:Number(m[1]),apkUrl:asset.browser_download_url});
-          }
+          // Use the releases/latest redirect instead of the GitHub API,
+          // which rate-limits unauthenticated calls from shared Worker IPs.
+          const r=await fetch('https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/latest',{redirect:'manual',headers:{'user-agent':'ahl-al-quran-academy'}});
+          const loc=r.headers.get('location')||'';
+          const m=loc.match(/debug-(\d+)/);
+          if(m) return json({ok:true,latestVersion:Number(m[1]),apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-'+m[1]+'/app-debug.apk'});
         }catch(e){}
-        // Fallback if GitHub API is unreachable/rate-limited from the Worker.
-        return json({ok:true,latestVersion:5,apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-5/app-debug.apk'});
+        // Fallback if GitHub is unreachable from the Worker.
+        return json({ok:true,latestVersion:8,apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-8/app-debug.apk'});
       }
       if(path==='/api/verifyPin' && req.method==='POST'){
         const {role,personId,name,phone,pin} = await body(req);
