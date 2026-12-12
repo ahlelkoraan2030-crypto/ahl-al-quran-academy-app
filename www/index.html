@@ -167,6 +167,8 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
     </label>
     <p class="muted">مقفول يعني الرقم عند الإدارة بس ويبان آخر رقمين للتأكد، ومفتوح يعني الرقم يبان كامل للطرفين، والتغيير يطبق فورًا.</p>
     <h3>تسجيلات المكالمات (الإدارة فقط)</h3>
+    <p class="muted">الإدارة تقدر تمسح أي تسجيل في أي وقت، والمسح يشيل الملف نفسه من مخزن التسجيلات الخاص وما يرجعش.</p>
+    <button class="secondary hidden" id="deleteAllRecsBtn" style="color:#b3261e;border-color:#b3261e">مسح كل التسجيلات</button>
     <div id="recordings"><p class="muted">لا توجد تسجيلات بعد.</p></div>
   </div>
 </section>
@@ -175,7 +177,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
 <script>
 'use strict';
 const API='https://ahl-al-quran-academy-api.ahl-elkoraan-academy.workers.dev';
-const APP_VERSION=5;
+const APP_VERSION=6;
 const $=id=>document.getElementById(id);
 let me=null, token=localStorage.getItem('academyToken')||'';
 let students=[], teachers=[];
@@ -308,17 +310,34 @@ $('resetPinBtn').addEventListener('click',async()=>{
 });
 function renderRecordings(rows){
   const box=$('recordings');
+  $('deleteAllRecsBtn').classList.toggle('hidden',!rows.length);
   if(!rows.length){box.innerHTML='<p class="muted">لا توجد تسجيلات بعد.</p>';return;}
   const sName=id=>(students.find(s=>s.id===id)||{}).name||'طالب';
   const tName=id=>(teachers.find(t=>t.id===id)||{}).name||'مدرّسة';
   box.innerHTML=rows.map(r=>`<div class="rec"><b>${esc(sName(r.student_id))}</b> مع ${esc(tName(r.teacher_id))}
     <div class="muted">${new Date(r.created_at).toLocaleString('ar-EG')} — ${r.status==='stored'?'محفوظ':'قيد الرفع'}</div>
-    ${r.status==='stored'?`<button class="secondary" onclick="playRec('${r.id}',this)">تشغيل التسجيل</button><span></span>`:''}</div>`).join('');
+    <div class="row">${r.status==='stored'?`<button class="secondary" onclick="playRec('${r.id}',this)">تشغيل التسجيل</button>`:''}
+    <button class="secondary" style="color:#b3261e;border-color:#b3261e" onclick="deleteRec('${r.id}',this)">مسح التسجيل</button></div><span></span></div>`).join('');
 }
+window.deleteRec=async(id,btn)=>{
+  if(!confirm('متأكد إنك عايز تمسح التسجيل ده؟ المسح نهائي والملف هيتشال من مخزن التسجيلات وما يرجعش.'))return;
+  btn.disabled=true;
+  try{await api('/api/recordings/'+encodeURIComponent(id),{method:'DELETE'});await loadAll();showMsg('تم مسح التسجيل من مخزن التسجيلات.');}
+  catch(e){btn.disabled=false;showMsg('تعذر مسح التسجيل. حاول مرة أخرى.',false);}
+};
+$('deleteAllRecsBtn').addEventListener('click',async()=>{
+  if(!confirm('متأكد إنك عايز تمسح كل التسجيلات؟ المسح نهائي وكل الملفات هتتشال من مخزن التسجيلات وما ترجعش.'))return;
+  if(!confirm('تأكيد أخير: مسح كل التسجيلات نهائيًا؟'))return;
+  const btn=$('deleteAllRecsBtn');btn.disabled=true;
+  try{const d=await api('/api/recordings/delete-all',{method:'POST',body:JSON.stringify({confirm:true})});
+  await loadAll();showMsg('تم مسح '+d.deleted+' تسجيل من مخزن التسجيلات.');}
+  catch(e){showMsg('تعذر مسح كل التسجيلات. حاول مرة أخرى.',false);}
+  finally{btn.disabled=false;}
+});
 window.playRec=async(id,btn)=>{
   btn.disabled=true;
   try{const d=await api('/api/getRecordingUrl',{method:'POST',body:JSON.stringify({recordingId:id})});
-  btn.nextElementSibling.innerHTML=`<audio controls autoplay src="${d.url}"></audio>`;}
+  btn.closest('.rec').querySelector('span').innerHTML=`<audio controls autoplay src="${d.url}"></audio>`;}
   catch(e){showMsg('تعذر تشغيل التسجيل.',false);}
   finally{btn.disabled=false;}
 };

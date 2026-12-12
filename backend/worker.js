@@ -15,7 +15,7 @@ async function pinHash(pin, salt){
 }
 function newSalt(){ return b64u(crypto.getRandomValues(new Uint8Array(16))); }
 function monthKey(d=new Date()){ return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}`; }
-function json(data, status=200){ return new Response(JSON.stringify(data), {status, headers:{'content-type':'application/json; charset=utf-8','access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,PUT,OPTIONS'}}); }
+function json(data, status=200){ return new Response(JSON.stringify(data), {status, headers:{'content-type':'application/json; charset=utf-8','access-control-allow-origin':'*','access-control-allow-headers':'authorization,content-type','access-control-allow-methods':'GET,POST,PUT,DELETE,OPTIONS'}}); }
 function err(msg,status=400,extra={}){ return json({ok:false,error:msg,...extra},status); }
 async function body(req){ try{ return await req.json(); }catch{ return {}; } }
 async function makeToken(env, claims, ttlSec=90*24*3600){
@@ -397,6 +397,34 @@ export default {
         if(user.role!=='admin') return err('Administration only',403);
         const rows=(await env.DB.prepare('SELECT id,call_id,teacher_id,student_id,status,created_at FROM recordings ORDER BY created_at DESC LIMIT 200').all()).results;
         return json({ok:true,recordings:rows});
+      }
+      // Administration can delete recordings at any time: the file is removed
+      // from the private B2 store and its row from D1. Teacher/student can
+      // neither see nor delete recordings.
+      async function deleteRecordingRow(rec){
+        if(b2Configured(env)){
+          const upstream=await b2Fetch(env,'DELETE',rec.b2_key);
+          if(!upstream.ok&&upstream.status!==404) return false;
+        }
+        await env.DB.prepare('DELETE FROM recordings WHERE id=?').bind(rec.id).run();
+        return true;
+      }
+      if(path==='/api/recordings/delete-all'&&req.method==='POST'){
+        if(user.role!=='admin') return err('Administration only',403);
+        const {confirm}=await body(req);
+        if(confirm!==true) return err('Confirmation required',400);
+        const rows=(await env.DB.prepare('SELECT * FROM recordings').all()).results;
+        let deleted=0; const failed=[];
+        for(const rec of rows){ if(await deleteRecordingRow(rec)) deleted++; else failed.push(rec.id); }
+        return json({ok:failed.length===0,deleted,failed:failed.length});
+      }
+      const delMatch=path.match(/^\/api\/recordings\/([^/]+)$/);
+      if(delMatch&&req.method==='DELETE'){
+        if(user.role!=='admin') return err('Administration only',403);
+        const rec=await env.DB.prepare('SELECT * FROM recordings WHERE id=?').bind(decodeURIComponent(delMatch[1])).first();
+        if(!rec) return err('Recording not found',404);
+        if(!await deleteRecordingRow(rec)) return err('Recording delete failed',502);
+        return json({ok:true,deleted:rec.id});
       }
       if(path==='/api/getRecordingUrl'&&req.method==='POST'){
         if(user.role!=='admin') return err('Administration only',403);
