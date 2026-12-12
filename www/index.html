@@ -192,7 +192,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
 <script>
 'use strict';
 const API='https://ahl-al-quran-academy-api.ahl-elkoraan-academy.workers.dev';
-const APP_VERSION=10;
+const APP_VERSION=11;
 const $=id=>document.getElementById(id);
 let me=null, token=localStorage.getItem('academyToken')||'';
 let students=[], teachers=[];
@@ -201,28 +201,53 @@ let lastSignal=0, recorder=null, recChunks=[], sessionConsumed=false, callAnswer
 
 function showMsg(text,ok=true){const m=$('msg');m.textContent=text;m.className=ok?'ok':'err';window.scrollTo({top:0,behavior:'smooth'});}
 function clearMsg(){$('msg').className='';$('msg').textContent='';}
+function westernDigits(v){return String(v??'').replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[۰-۹]/g,c=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(c));}
 async function api(path,opts={}){
-  const r=await fetch(API+path,{...opts,headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{}),...(opts.headers||{})}});
-  let d={};try{d=await r.json();}catch(e){}
-  if(!r.ok||d.ok===false){const e=new Error(d.error||('خطأ '+r.status));e.data=d;e.status=r.status;throw e;}
-  return d;
+  // A slow network must never leave sign-in hanging forever: 15s timeout,
+  // and sign-in/session-restore retry once automatically on a network hiccup.
+  const attempt=async()=>{
+    const ctl=('AbortController' in window)?new AbortController():null;
+    const timer=ctl?setTimeout(()=>ctl.abort(),15000):null;
+    try{
+      const r=await fetch(API+path,{...opts,...(ctl?{signal:ctl.signal}:{}),headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{}),...(opts.headers||{})}});
+      let d={};try{d=await r.json();}catch(e){}
+      if(!r.ok||d.ok===false){const e=new Error(d.error||('خطأ '+r.status));e.data=d;e.status=r.status;throw e;}
+      return d;
+    }finally{if(timer)clearTimeout(timer);}
+  };
+  try{return await attempt();}
+  catch(e){
+    if(!e.status&&(path==='/api/verifyPin'||path==='/api/refresh')){
+      await new Promise(r=>setTimeout(r,800));
+      return attempt();
+    }
+    throw e;
+  }
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function roleAr(r){return r==='admin'?'الإدارة':r==='teacher'?'مدرس':'طالب';}
 
 $('role').addEventListener('change',()=>{$('nameWrap').classList.toggle('hidden',$('role').value==='admin');});
+// Remember the last role and phone/name (never the PIN) so sign-in is one tap.
+try{
+  const savedRole=localStorage.getItem('academyRole'), savedIdent=localStorage.getItem('academyIdent');
+  if(savedRole)$('role').value=savedRole;
+  if(savedIdent)$('name').value=savedIdent;
+  $('nameWrap').classList.toggle('hidden',$('role').value==='admin');
+}catch(e){}
 $('loginBtn').addEventListener('click',async()=>{
-  clearMsg();$('loginBtn').disabled=true;
+  clearMsg();$('loginBtn').disabled=true;$('loginBtn').textContent='جارٍ الدخول…';
   try{
     const role=$('role').value;
-    const ident=$('name').value.trim();
+    const ident=westernDigits($('name').value).trim();
     const isPhone=/^\+?[\d\s-]{9,}$/.test(ident);
-    const d=await api('/api/verifyPin',{method:'POST',body:JSON.stringify({role,...(isPhone?{phone:ident}:{name:ident}),pin:$('pin').value.trim()})});
+    const d=await api('/api/verifyPin',{method:'POST',body:JSON.stringify({role,...(isPhone?{phone:ident}:{name:ident}),pin:westernDigits($('pin').value).trim()})});
+    try{localStorage.setItem('academyRole',role);if(ident)localStorage.setItem('academyIdent',ident);}catch(e){}
     token=d.token;localStorage.setItem('academyToken',token);
     me={role:d.role,personId:d.personId,name:d.name};
     await enterApp();showMsg('أهلًا بك يا '+me.name);
   }catch(e){showMsg(e.status===403?'الرمز غير صحيح.':e.status===404?'رقم التليفون أو الاسم غير مسجل. تأكد منه كما سجلته الإدارة.':'تعذر الاتصال بالخادم. حاول مرة أخرى.',false);}
-  finally{$('loginBtn').disabled=false;}
+  finally{$('loginBtn').disabled=false;$('loginBtn').textContent='دخول';}
 });
 $('logoutBtn').addEventListener('click',()=>{endCall(false);stopIncoming();token='';me=null;localStorage.removeItem('academyToken');$('appCard').classList.add('hidden');$('loginCard').classList.remove('hidden');});
 $('refreshBtn').addEventListener('click',()=>loadAll().catch(e=>showMsg('تعذر التحديث.',false)));
@@ -237,7 +262,8 @@ async function enterApp(){
   $('dialCard').classList.toggle('hidden',me.role==='admin');
   $('dialHint').textContent=me.role==='teacher'?'اضغط مكالمة جنب اسم الطالب من قائمة طلابك تحت، والمكالمة جوه التطبيق بالإنترنت لطلابك بس وأرقامهم عند الإدارة بس.':'اضغط مكالمة جنب اسم مدرسك، والمكالمة جوه التطبيق بالإنترنت ورقمه عند الإدارة بس.';
   $('studentsTitle').textContent=me.role==='student'?'حصصي':me.role==='teacher'?'طلابي':'الطلاب';
-  await loadAll();startIncoming();setupNotifications();
+  try{await loadAll();}catch(e){showMsg('دخلت بنجاح، بس تحميل البيانات اتأخر. اضغط تحديث.',false);}
+  startIncoming();setupNotifications();
   }finally{enteringApp=false;}
 }
 let myTeacher=null;
@@ -880,7 +906,12 @@ $('switchCamBtn').addEventListener('click',async()=>{
     me={role:d.role,personId:d.personId,name:d.name};await enterApp();
     setInterval(async()=>{try{const r=await api('/api/refresh',{method:'POST',body:'{}'});token=r.token;localStorage.setItem('academyToken',token);}catch(e){}},24*3600*1000);
   }
-  catch(e){token='';localStorage.removeItem('academyToken');}
+  catch(e){
+    // Only a real rejection (401/404) signs the person out. A network hiccup
+    // on open keeps the saved session so nobody has to sign in again.
+    if(e.status===401||e.status===404){token='';localStorage.removeItem('academyToken');}
+    else showMsg('النت ضعيف دلوقتي ودخولك محفوظ. اقفل التطبيق وافتحه تاني أو حاول بعد شوية.',false);
+  }
 })();
 </script>
 </body>

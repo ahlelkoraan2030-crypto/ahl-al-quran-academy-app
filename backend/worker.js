@@ -9,7 +9,7 @@ async function sha256hex(s){ return hex(await crypto.subtle.digest('SHA-256', ty
 async function hmac(key, msg){ const k = await crypto.subtle.importKey('raw', typeof key==='string'?enc.encode(key):key, {name:'HMAC',hash:'SHA-256'}, false, ['sign']); return crypto.subtle.sign('HMAC', k, enc.encode(msg)); }
 function timingSafe(a,b){ a=String(a||''); b=String(b||''); if(a.length!==b.length) return false; let d=0; for(let i=0;i<a.length;i++) d|=a.charCodeAt(i)^b.charCodeAt(i); return d===0; }
 async function pinHash(pin, salt){
-  const km = await crypto.subtle.importKey('raw', enc.encode(String(pin)), 'PBKDF2', false, ['deriveBits']);
+  const km = await crypto.subtle.importKey('raw', enc.encode(westernDigits(pin).trim()), 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits({name:'PBKDF2', salt: fromB64u(salt), iterations: 20000, hash:'SHA-256'}, km, 256);
   return b64u(bits);
 }
@@ -63,14 +63,26 @@ async function b2Fetch(env, method, key, fetchBody, contentType){
 async function getStudent(env,id){ return env.DB.prepare('SELECT * FROM students WHERE id=?').bind(id).first(); }
 // Phone numbers are stored normalized (Egyptian local form 01xxxxxxxxx when applicable)
 // so login and in-app dialing match however the number was typed (+20, 0020, spaces).
+// Egyptian keyboards often type Arabic-Indic digits (٠١٢٣٤٥٦٧٨٩); treat them
+// exactly like Western digits everywhere a phone number or PIN is entered.
+function westernDigits(s){ return String(s??'').replace(/[٠-٩]/g,c=>'٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[۰-۹]/g,c=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(c)); }
 function normalizePhone(raw){
   if(raw===undefined||raw===null) return null;
-  let d=String(raw).replace(/[^\d+]/g,'');
+  let d=westernDigits(raw).replace(/[^\d+]/g,'');
   if(d.startsWith('+')) d=d.slice(1);
   if(d.startsWith('0020')) d='0'+d.slice(4);
   else if(d.startsWith('20')&&d.length===12) d='0'+d.slice(2);
   d=d.replace(/\D/g,'');
+  // A mobile typed without its leading zero (1xxxxxxxxx) is the same number.
+  if(/^1\d{9}$/.test(d)) d='0'+d;
   return d||null;
+}
+// Names match however they were typed: extra spaces, hamza forms, ة/ه, ي/ى,
+// diacritics and tatweel do not block sign-in (unique match required).
+function normalizeName(s){
+  return westernDigits(s).trim().replace(/\s+/g,' ')
+    .replace(/[ً-ٰٟـ]/g,'')
+    .replace(/[إأآٱ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/ؤ/g,'و').replace(/ئ/g,'ي');
 }
 function validPhone(p){ return !!p && /^01\d{9}$/.test(p); }
 async function phoneTaken(env,phone,exceptRole,exceptId){
@@ -157,19 +169,26 @@ export default {
         return json({ok:true,latestVersion:8,apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-8/app-debug.apk'});
       }
       if(path==='/api/verifyPin' && req.method==='POST'){
-        const {role,personId,name,phone,pin} = await body(req);
+        const {role,personId,name,phone,pin:rawPin} = await body(req);
+        const pin = westernDigits(rawPin ?? '').trim();
         if(!pin) return err('PIN is required');
         if(role==='admin'){
           if(!env.ADMIN_PIN) return err('Admin PIN secret is not configured',503);
-          if(!timingSafe(await sha256hex(String(pin)), await sha256hex(env.ADMIN_PIN))) return err('Wrong PIN',403);
+          if(!timingSafe(await sha256hex(pin), await sha256hex(westernDigits(env.ADMIN_PIN).trim()))) return err('Wrong PIN',403);
           return json({ok:true, token:await makeToken(env,{role:'admin',personId:'admin',name:'الإدارة'}), role:'admin', name:'الإدارة'});
         }
         if(role!=='teacher'&&role!=='student') return err('role must be teacher, student or admin');
         const table = role==='teacher'?'teachers':'students';
         const normPhone = normalizePhone(phone);
-        const person = personId ? await env.DB.prepare(`SELECT * FROM ${table} WHERE id=?`).bind(personId).first()
+        let person = personId ? await env.DB.prepare(`SELECT * FROM ${table} WHERE id=?`).bind(personId).first()
                                 : normPhone ? await env.DB.prepare(`SELECT * FROM ${table} WHERE phone=?`).bind(normPhone).first()
-                                : name ? await env.DB.prepare(`SELECT * FROM ${table} WHERE name=?`).bind(name).first() : null;
+                                : null;
+        if(!person && !normPhone && name){
+          const wanted = normalizeName(name);
+          const rows = (await env.DB.prepare(`SELECT * FROM ${table}`).all()).results;
+          const matches = rows.filter(r=>normalizeName(r.name)===wanted);
+          if(matches.length===1) person = matches[0];
+        }
         if(!person) return err('Person not found',404);
         if(!timingSafe(await pinHash(pin,person.pin_salt), person.pin_hash)) return err('Wrong PIN',403);
         const claims={role,personId:person.id,name:person.name};
