@@ -152,7 +152,7 @@ export default {
     const url = new URL(req.url); const path = url.pathname;
     if(req.method==='OPTIONS') return json({ok:true});
     try{
-      if(path==='/health') return json({ok:true, service:'ahl-al-quran-academy', b2Configured:b2Configured(env)});
+      if(path==='/health') return json({ok:true, service:'ahl-al-quran-academy', b2Configured:b2Configured(env), fcmProjectSet:!!env.FCM_PROJECT_ID, fcmConfigured:!!(env.FCM_PROJECT_ID&&env.FCM_SERVICE_ACCOUNT_JSON)});
       if(path==='/api/app-version' && req.method==='GET'){
         // Auto-update check: report the newest published APK release so the
         // installed app can offer a one-tap update on open. Android still
@@ -166,7 +166,7 @@ export default {
           if(m) return json({ok:true,latestVersion:Number(m[1]),apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-'+m[1]+'/app-debug.apk'});
         }catch(e){}
         // Fallback if GitHub is unreachable from the Worker.
-        return json({ok:true,latestVersion:8,apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-8/app-debug.apk'});
+        return json({ok:true,latestVersion:12,apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-12/app-debug.apk'});
       }
       if(path==='/api/verifyPin' && req.method==='POST'){
         const {role,personId,name,phone,pin:rawPin} = await body(req);

@@ -192,7 +192,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
 <script>
 'use strict';
 const API='https://ahl-al-quran-academy-api.ahl-elkoraan-academy.workers.dev';
-const APP_VERSION=11;
+const APP_VERSION=12;
 const $=id=>document.getElementById(id);
 let me=null, token=localStorage.getItem('academyToken')||'';
 let students=[], teachers=[];
@@ -634,10 +634,10 @@ async function joinCall(callId,nameHint){
   await setupMedia(call.mode);pollSignals();
 }
 // ---- Incoming calls: ring with sound + vibration + notification ----
-const PUSH_CONFIGURED=false;
+const PUSH_CONFIGURED=true;
 let notificationsSetupDone=false;
 async function setupNotifications(){
-  if(notificationsSetupDone)return;notificationsSetupDone=true;
+  if(notificationsSetupDone)return;
   const native=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
   try{
     if(!native&&'Notification' in window&&Notification.permission==='default'&&!localStorage.getItem('academyNotifAsked')){
@@ -649,6 +649,7 @@ async function setupNotifications(){
   try{
     const Push=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.PushNotifications;
     if(!Push||!me||me.role==='admin')return;
+    notificationsSetupDone=true;
     let perm=await Push.checkPermissions();
     if(perm.receive!=='granted')perm=await Push.requestPermissions();
     if(perm.receive!=='granted')return;
@@ -656,10 +657,11 @@ async function setupNotifications(){
     Push.addListener('registration',async t=>{
       try{await api('/api/device-token',{method:'POST',body:JSON.stringify({token:t.value,platform:'android'})});}catch(e){}
     });
+    Push.addListener('registrationError',()=>{notificationsSetupDone=false;});
     Push.addListener('pushNotificationReceived',()=>{startIncoming();});
     Push.addListener('pushNotificationActionPerformed',()=>{startIncoming();});
     await Push.register();
-  }catch(e){/* no Firebase config in this build yet: in-app ringing still works */}
+  }catch(e){notificationsSetupDone=false;/* push failed safely: login and in-app ringing still work */}
 }
 let incomingCheckBusy=false,incomingFailures=0,ringStopTimer=null;
 function markCallHandled(id){
