@@ -90,6 +90,12 @@ async function showPhoneEnabled(env){
   catch(e){ return false; }
 }
 function studentView(s,isAdmin=false){ if(!s) return null; const used = s.month_key===monthKey()?s.monthly_used:0; return {id:s.id,name:s.name,...(isAdmin?{phone:s.phone||null}:{}),phoneLast2:phoneLast2(s.phone),hasPhone:!!s.phone,teacherId:s.teacher_id,monthlyQuota:s.monthly_quota,monthlyUsed:used,remaining:Math.max(0,s.monthly_quota-used),needsRenewal: s.monthly_quota<=0 || used>=s.monthly_quota}; }
+// A ringing call that nobody answered within 60s is dead: expire it so it
+// can never ring again as a phantom incoming call on the next app open.
+async function expireStuckCalls(env){
+  try{ await env.DB.prepare("UPDATE calls SET status='ended',ended_at=? WHERE status='ringing' AND created_at<?")
+    .bind(Date.now(),Date.now()-60*1000).run(); }catch(e){}
+}
 function canAccessStudent(user,s){ return user && s && (user.role==='admin' || (user.role==='teacher'&&user.personId===s.teacher_id) || (user.role==='student'&&user.personId===s.id)); }
 
 // Optional FCM push for incoming-call ringing when the app is closed.
@@ -149,7 +155,7 @@ export default {
           }
         }catch(e){}
         // Fallback if GitHub API is unreachable/rate-limited from the Worker.
-        return json({ok:true,latestVersion:4,apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-4/app-debug.apk'});
+        return json({ok:true,latestVersion:5,apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-5/app-debug.apk'});
       }
       if(path==='/api/verifyPin' && req.method==='POST'){
         const {role,personId,name,phone,pin} = await body(req);
@@ -168,7 +174,7 @@ export default {
         if(!person) return err('Person not found',404);
         if(!timingSafe(await pinHash(pin,person.pin_salt), person.pin_hash)) return err('Wrong PIN',403);
         const claims={role,personId:person.id,name:person.name};
-        const show=await showPhoneEnabled(env); return json({ok:true, token:await makeToken(env,claims), ...claims, phoneLast2:phoneLast2(person.phone), ...(show?{phone:person.phone||null}:{}), ...(role==='student'?{student:studentView(person,show)}:{})});
+        return json({ok:true, token:await makeToken(env,claims), ...claims, phoneLast2:phoneLast2(person.phone), ...(role==='student'?{student:studentView(person,false)}:{})});
       }
       // Signed recording playback (admin token embedded, short-lived) — checked before bearer auth.
       const playMatch = path.match(/^\/api\/recordings\/([^/]+)\/play$/);
@@ -210,20 +216,24 @@ export default {
         const s=await getStudent(env,user.personId);
         if(!s) return err('Student not found',404);
         const t=await env.DB.prepare('SELECT id,name,phone FROM teachers WHERE id=?').bind(s.teacher_id).first();
-        const show=await showPhoneEnabled(env); return json({ok:true,teacher:t?{id:t.id,name:t.name,phoneLast2:phoneLast2(t.phone),hasPhone:!!t.phone,...(show?{phone:t.phone||null}:{})}:null});
+        return json({ok:true,teacher:t?{id:t.id,name:t.name,phoneLast2:phoneLast2(t.phone),hasPhone:!!t.phone}:null});
       }
       if(path==='/api/my-students' && req.method==='GET'){
         let rows;
         if(user.role==='admin') rows=(await env.DB.prepare('SELECT * FROM students ORDER BY name').all()).results;
         else if(user.role==='teacher') rows=(await env.DB.prepare('SELECT * FROM students WHERE teacher_id=? ORDER BY name').bind(user.personId).all()).results;
         else { const s=await getStudent(env,user.personId); rows=s?[s]:[]; }
-        const full=user.role==='admin'||await showPhoneEnabled(env); return json({ok:true,students:rows.map(r=>studentView(r,full))});
+        const full=user.role==='admin'; return json({ok:true,students:rows.map(r=>studentView(r,full))});
       }
       if(path==='/api/my-calls' && req.method==='GET'){
         if(user.role!=='teacher'&&user.role!=='student') return err('Teacher or student only',403);
+        await expireStuckCalls(env);
         const col=user.role==='teacher'?'teacher_id':'student_id';
-        const rows=(await env.DB.prepare(`SELECT * FROM calls WHERE ${col}=? AND status='ringing' AND created_at>? ORDER BY created_at DESC LIMIT 5`).bind(user.personId,Date.now()-5*60*1000).all()).results;
-        return json({ok:true,calls:rows.map(c=>({id:c.id,teacherId:c.teacher_id,studentId:c.student_id,mode:c.mode,status:c.status,createdAt:c.created_at}))});
+        // Only a real, fresh incoming call rings: still ringing, started in
+        // the last 60 seconds, offer sent by the OTHER party (never my own
+        // outgoing call), and not already answered/rejected/ended.
+        const rows=(await env.DB.prepare(`SELECT calls.*, teachers.name AS teacher_name, students.name AS student_name FROM calls JOIN teachers ON teachers.id=calls.teacher_id JOIN students ON students.id=calls.student_id WHERE calls.${col}=? AND calls.status='ringing' AND calls.created_at>? AND EXISTS (SELECT 1 FROM signals WHERE signals.call_id=calls.id AND signals.type='offer' AND NOT (signals.from_role=? AND signals.from_id=?)) AND NOT EXISTS (SELECT 1 FROM signals WHERE signals.call_id=calls.id AND signals.type IN ('answer','reject','hangup')) ORDER BY calls.created_at DESC LIMIT 5`).bind(user.personId,Date.now()-60*1000,user.role,user.personId).all()).results;
+        return json({ok:true,calls:rows.map(c=>({id:c.id,teacherId:c.teacher_id,studentId:c.student_id,mode:c.mode,status:c.status,createdAt:c.created_at,peerName:user.role==='teacher'?c.student_name:c.teacher_name}))});
       }
       if(path==='/api/teachers' && req.method==='GET'){
         if(user.role!=='admin') return err('Administration only',403);
@@ -318,10 +328,12 @@ export default {
         if(!canAccessStudent(user,s)||user.role==='admin') return err('Only the paired teacher and student can call',403);
         const view=studentView(s);
         if(view.needsRenewal) return json({ok:false,needsRenewal:true,notify:['admin','teacher','student'],error:'Monthly sessions finished; renewal required'},409);
+        await expireStuckCalls(env);
         const id=crypto.randomUUID();
         await env.DB.prepare('INSERT INTO calls(id,teacher_id,student_id,mode,status,created_at) VALUES(?,?,?,?,?,?)')
           .bind(id,s.teacher_id,s.id,mode==='video'?'video':'voice','ringing',Date.now()).run();
-        const callObj={id,teacherId:s.teacher_id,studentId:s.id,mode:mode==='video'?'video':'voice',status:'ringing'};
+        const teacherRow=await env.DB.prepare('SELECT name FROM teachers WHERE id=?').bind(s.teacher_id).first();
+        const callObj={id,teacherId:s.teacher_id,studentId:s.id,mode:mode==='video'?'video':'voice',status:'ringing',peerName:user.role==='teacher'?s.name:(teacherRow?teacherRow.name:null)};
         // Ring the other party's phone even if the app is closed (when FCM is configured).
         if(user.role==='teacher') await sendCallPush(env,'student',s.id,callObj,user.name);
         else await sendCallPush(env,'teacher',s.teacher_id,callObj,user.name);
@@ -339,6 +351,8 @@ export default {
           if(!type) return err('type is required');
           const r=await env.DB.prepare('INSERT INTO signals(call_id,from_role,from_id,type,payload,created_at) VALUES(?,?,?,?,?,?)')
             .bind(call.id,user.role,user.personId,String(type),JSON.stringify(payload??null),Date.now()).run();
+          if(type==='answer') await env.DB.prepare("UPDATE calls SET status='answered' WHERE id=? AND status='ringing'").bind(call.id).run();
+          if(type==='reject'||type==='hangup') await env.DB.prepare("UPDATE calls SET status='ended',ended_at=? WHERE id=?").bind(Date.now(),call.id).run();
           return json({ok:true,signalId:r.meta.last_row_id});
         }
         if(action==='signals'&&req.method==='GET'){
@@ -350,7 +364,10 @@ export default {
           await env.DB.prepare("UPDATE calls SET status='ended',ended_at=? WHERE id=?").bind(Date.now(),call.id).run();
           return json({ok:true});
         }
-        return json({ok:true,call:{id:call.id,teacherId:call.teacher_id,studentId:call.student_id,mode:call.mode,status:call.status}});
+        const peerRow=user.role==='teacher'
+          ? await env.DB.prepare('SELECT name FROM students WHERE id=?').bind(call.student_id).first()
+          : await env.DB.prepare('SELECT name FROM teachers WHERE id=?').bind(call.teacher_id).first();
+        return json({ok:true,call:{id:call.id,teacherId:call.teacher_id,studentId:call.student_id,mode:call.mode,status:call.status,peerName:peerRow?peerRow.name:null}});
       }
       if(path==='/api/recordings/init'&&req.method==='POST'){
         const {callId,contentType}=await body(req);

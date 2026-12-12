@@ -24,8 +24,29 @@ button:disabled{opacity:.55;cursor:wait}
 #msg{white-space:pre-wrap;border-radius:12px;padding:12px;margin:14px 0;display:none}
 #msg.ok{display:block;background:#e5f4e8;color:#0b5d2e}#msg.err{display:block;background:#fdecea;color:var(--danger)}
 .hidden{display:none!important}
-video{width:100%;max-height:46vh;background:#10251a;border-radius:14px;object-fit:cover}
-#localVideo{width:34%;max-height:22vh;margin-top:8px}
+video{background:#10251a;object-fit:cover}
+.callOverlay{position:fixed;inset:0;z-index:60;background:linear-gradient(160deg,#0b5d2e,#062d17 70%);color:#fff;display:flex;flex-direction:column;overflow:hidden}
+#remoteVideo{position:absolute;inset:0;width:100%;height:100%;border-radius:0}
+.callShade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.45),transparent 30%,transparent 55%,rgba(0,0,0,.55));pointer-events:none}
+.callTop{position:relative;text-align:center;padding:calc(28px + env(safe-area-inset-top)) 18px 0}
+.callAvatar{width:118px;height:118px;border-radius:50%;background:#e5f4e8;color:var(--green);font-size:52px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:8px auto 14px;border:4px solid rgba(255,255,255,.55)}
+.callName{font-size:27px;font-weight:800;margin:0}
+.callState{font-size:17px;color:#d9ecdd;margin:8px 0 0;min-height:24px}
+.callTimer{font-size:20px;font-weight:700;direction:ltr;margin-top:4px;min-height:26px}
+#localVideo{position:absolute;bottom:150px;inset-inline-start:16px;width:108px;height:144px;border-radius:14px;border:2px solid rgba(255,255,255,.7);z-index:3;background:#10251a}
+#localVideo.mirror{transform:scaleX(-1)}
+.callControls{position:relative;margin-top:auto;display:flex;justify-content:center;gap:14px;padding:18px 10px calc(26px + env(safe-area-inset-bottom));flex-wrap:wrap}
+.ctl{display:flex;flex-direction:column;align-items:center;gap:6px;background:none;border:0;color:#fff;font-size:13px;font-weight:700;margin:0;padding:0;cursor:pointer}
+.ctl .disc{width:62px;height:62px;border-radius:50%;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center;transition:background .15s}
+.ctl svg{width:28px;height:28px;fill:#fff}
+.ctl.on .disc{background:#fff}.ctl.on svg{fill:var(--green)}
+.ctl.off .disc{background:rgba(179,38,30,.85)}
+.ctl.hangup .disc{background:var(--danger);width:70px;height:70px}
+.ctl.answer .disc{background:#1faa55;width:70px;height:70px}
+.ctl.answer svg{transform:rotate(135deg)}
+.ctl.hangup svg{transform:rotate(135deg)}
+.ctl:disabled{opacity:.45}
+.recNote{position:relative;text-align:center;color:#cfe6d4;font-size:13px;padding:0 18px 4px}
 .badge{display:inline-block;background:#e5f4e8;color:var(--green);border-radius:99px;padding:2px 10px;font-size:13px;font-weight:700}
 .rec{border-top:1px solid var(--line);padding:10px 0}
 audio{width:100%;margin-top:8px}
@@ -66,22 +87,36 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
     <button class="secondary" id="refreshBtn">تحديث</button><button class="secondary" id="logoutBtn">خروج</button></div>
   </div>
 
-  <div id="incomingCard" class="card hidden">
-    <h2>مكالمة واردة</h2><p id="incomingText"></p>
-    <button id="answerBtn">رد</button><button class="danger" id="rejectBtn">رفض</button>
+  <div id="incomingCard" class="callOverlay hidden">
+    <div class="callTop">
+      <div class="callAvatar" id="incomingAvatar">؟</div>
+      <p class="callName" id="incomingName">مكالمة واردة</p>
+      <p class="callState" id="incomingText">مكالمة واردة الآن</p>
+    </div>
+    <div class="callControls">
+      <button class="ctl answer" id="answerBtn"><span class="disc"><svg viewBox="0 0 24 24"><path d="M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 011 1V20a1 1 0 01-1 1C10.4 21 3 13.6 3 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.24.2 2.45.57 3.57a1 1 0 01-.25 1.02l-2.2 2.2z"/></svg></span>رد</button>
+      <button class="ctl hangup" id="rejectBtn"><span class="disc"><svg viewBox="0 0 24 24"><path d="M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 011 1V20a1 1 0 01-1 1C10.4 21 3 13.6 3 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.24.2 2.45.57 3.57a1 1 0 01-.25 1.02l-2.2 2.2z"/></svg></span>رفض</button>
+    </div>
   </div>
 
-  <div id="callCard" class="card hidden">
-    <h2 id="callTitle">المكالمة</h2>
-    <p class="muted" id="callStatus">جارٍ الاتصال…</p>
-    <video id="remoteVideo" autoplay playsinline></video>
-    <video id="localVideo" autoplay playsinline muted></video>
-    <div class="row">
-      <button class="secondary" id="muteBtn">كتم الصوت</button>
-      <button class="secondary" id="camBtn">إيقاف الكاميرا</button>
-      <button class="danger" id="hangupBtn">إنهاء المكالمة</button>
+  <div id="callCard" class="callOverlay hidden">
+    <video id="remoteVideo" autoplay playsinline class="hidden"></video>
+    <div class="callShade"></div>
+    <div class="callTop">
+      <div class="callAvatar" id="callAvatar">؟</div>
+      <p class="callName" id="callTitle">المكالمة</p>
+      <p class="callState" id="callStatus">جارٍ الاتصال…</p>
+      <div class="callTimer" id="callTimer"></div>
     </div>
-    <p class="muted">التسجيل يبدأ تلقائيًا عند رد الطرف الآخر ويُرفع لإدارة الأكاديمية فقط.</p>
+    <video id="localVideo" autoplay playsinline muted class="hidden mirror"></video>
+    <p class="recNote">التسجيل يبدأ تلقائيًا عند الرد ويُرفع لإدارة الأكاديمية فقط.</p>
+    <div class="callControls">
+      <button class="ctl" id="muteBtn"><span class="disc"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 003-3V5a3 3 0 00-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 006 6.92V21h2v-3.08A7 7 0 0019 11h-2z"/></svg></span><span id="muteLabel">كتم الصوت</span></button>
+      <button class="ctl" id="speakerBtn"><span class="disc"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 00-2.5-4v8a4.5 4.5 0 002.5-4zM14 3.2v2.1a7 7 0 010 13.4v2.1a9 9 0 000-17.6z"/></svg></span><span id="speakerLabel">السبيكر</span></button>
+      <button class="ctl" id="camBtn"><span class="disc"><svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h12a1 1 0 001-1v-3.5l4 4v-11l-4 4z"/></svg></span><span id="camLabel">الفيديو</span></button>
+      <button class="ctl" id="switchCamBtn"><span class="disc"><svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 018 8h-2.2A5.8 5.8 0 0012 6.2V9L8.5 5.5 12 2v2zm0 16a8 8 0 01-8-8h2.2A5.8 5.8 0 0012 17.8V15l3.5 3.5L12 22v-2z"/></svg></span>تبديل الكاميرا</button>
+      <button class="ctl hangup" id="hangupBtn"><span class="disc"><svg viewBox="0 0 24 24"><path d="M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 011 1V20a1 1 0 01-1 1C10.4 21 3 13.6 3 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.24.2 2.45.57 3.57a1 1 0 01-.25 1.02l-2.2 2.2z"/></svg></span>إنهاء</button>
+    </div>
   </div>
 
   <div id="dialCard" class="card hidden">
@@ -93,10 +128,6 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
   <div class="card">
     <h2 id="studentsTitle">الطلاب</h2>
     <div id="students"></div>
-    <div id="joinWrap">
-      <h3>الانضمام لمكالمة برقمها</h3>
-      <div class="row"><input id="joinCallId" placeholder="رقم المكالمة"><button class="secondary" id="joinBtn">انضمام</button></div>
-    </div>
   </div>
 
   <div id="adminCard" class="card hidden">
@@ -144,7 +175,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
 <script>
 'use strict';
 const API='https://ahl-al-quran-academy-api.ahl-elkoraan-academy.workers.dev';
-const APP_VERSION=4;
+const APP_VERSION=5;
 const $=id=>document.getElementById(id);
 let me=null, token=localStorage.getItem('academyToken')||'';
 let students=[], teachers=[];
@@ -188,7 +219,6 @@ async function enterApp(){
   $('adminCard').classList.toggle('hidden',me.role!=='admin');
   $('dialCard').classList.toggle('hidden',me.role==='admin');
   $('dialHint').textContent=me.role==='teacher'?'اضغط مكالمة جنب اسم الطالب من قائمة طلابك تحت، والمكالمة جوه التطبيق بالإنترنت لطلابك بس وأرقامهم عند الإدارة بس.':'اضغط مكالمة جنب اسم مدرّستك، والمكالمة جوه التطبيق بالإنترنت ورقمها عند الإدارة بس.';
-  $('joinWrap').classList.toggle('hidden',me.role==='admin');
   $('studentsTitle').textContent=me.role==='student'?'حصصي':me.role==='teacher'?'طلابي':'الطلاب';
   await loadAll();startIncoming();setupNotifications();
   }finally{enteringApp=false;}
@@ -292,86 +322,183 @@ window.playRec=async(id,btn)=>{
   catch(e){showMsg('تعذر تشغيل التسجيل.',false);}
   finally{btn.disabled=false;}
 };
-// ---- Calls: WebRTC with Worker signaling; teacher side records and uploads to admin-only storage ----
+// ---- Calls: full call screen like any calling app (ring both sides,
+// speaker, mute, video on/off, camera switch, timer, clean screen) ----
+let peerName='', callMode='voice', facingMode='user', videoOn=false, peerVideoOn=false;
+let muted=false, speakerOn=false, answeredAt=0, timerInterval=null, videoSender=null;
+let makingOffer=false, pendingIce=[], outgoingTimer=null, remoteVideoLive=false;
+
+function initialOf(name){return (String(name||'؟').trim()[0]||'؟');}
+function fmtDuration(ms){
+  const s=Math.floor(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),ss=s%60;
+  const mm=String(m).padStart(2,'0'),sss=String(ss).padStart(2,'0');
+  return h?h+':'+mm+':'+sss:mm+':'+sss;
+}
+function setCallStatus(text){$('callStatus').textContent=text;}
+function updateCallUI(){
+  $('callTitle').textContent=peerName||'المكالمة';
+  $('callAvatar').textContent=initialOf(peerName);
+  const showRemote=remoteVideoLive&&peerVideoOn;
+  $('remoteVideo').classList.toggle('hidden',!showRemote);
+  $('callAvatar').classList.toggle('hidden',showRemote);
+  $('localVideo').classList.toggle('hidden',!videoOn);
+  $('localVideo').classList.toggle('mirror',facingMode==='user');
+  $('muteBtn').classList.toggle('off',muted);
+  $('muteLabel').textContent=muted?'تشغيل الصوت':'كتم الصوت';
+  $('speakerBtn').classList.toggle('on',speakerOn);
+  $('speakerLabel').textContent=speakerOn?'السبيكر شغال':'السبيكر';
+  $('camBtn').classList.toggle('on',videoOn);
+  $('camLabel').textContent=videoOn?'قفل الفيديو':'فتح الفيديو';
+  $('switchCamBtn').disabled=!videoOn;
+}
+function showCallScreen(status){
+  $('callCard').classList.remove('hidden');
+  setCallStatus(status||'جارٍ الاتصال…');
+  $('callTimer').textContent='';
+  updateCallUI();
+}
+function startTimer(){
+  stopTimer();answeredAt=Date.now();
+  const tick=()=>{$('callTimer').textContent=fmtDuration(Date.now()-answeredAt);};
+  tick();timerInterval=setInterval(tick,500);
+}
+function stopTimer(){if(timerInterval)clearInterval(timerInterval);timerInterval=null;}
+
+// ---- Tones: caller hears ringback, receiver hears ringtone + vibration ----
+let toneCtx=null,toneTimer=null;
+function tone(freq,dur,delay=0,vol=0.22){
+  if(!toneCtx)return;
+  const t0=toneCtx.currentTime+delay;
+  const o=toneCtx.createOscillator(),g=toneCtx.createGain();
+  o.frequency.value=freq;o.connect(g);g.connect(toneCtx.destination);
+  g.gain.setValueAtTime(0.001,t0);
+  g.gain.exponentialRampToValueAtTime(vol,t0+0.04);
+  g.gain.setValueAtTime(vol,t0+dur-0.05);
+  g.gain.exponentialRampToValueAtTime(0.001,t0+dur);
+  o.start(t0);o.stop(t0+dur+0.02);
+}
+function startTones(kind){
+  stopTones();
+  try{toneCtx=new (window.AudioContext||window.webkitAudioContext)();}catch(e){toneCtx=null;}
+  if(toneCtx&&toneCtx.state==='suspended')toneCtx.resume().catch(()=>{});
+  if(kind==='ringback'){
+    // Egyptian-style ringback: 425Hz, 1s on, 2s off — caller side.
+    const ring=()=>tone(425,1);
+    ring();toneTimer=setInterval(ring,3000);
+  }else{
+    // Ringtone melody + vibration — receiver side.
+    const ring=()=>{tone(880,0.35);tone(880,0.35,0.45);tone(1174,0.5,0.9);
+      if(navigator.vibrate)navigator.vibrate([500,250,500,250,500]);};
+    ring();toneTimer=setInterval(ring,2400);
+  }
+}
+function stopTones(){
+  if(toneTimer)clearInterval(toneTimer);toneTimer=null;
+  if(toneCtx){try{toneCtx.close();}catch(e){}toneCtx=null;}
+  if(navigator.vibrate)navigator.vibrate(0);
+}
+// Back-compat names used by incoming-call code below.
+function startRinging(){startTones('ringtone');}
+function stopRinging(){stopTones();}
+
+// ---- Speaker: native Android audio routing when available ----
+function nativeAudio(){return window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.AudioRoute;}
+async function applySpeaker(){
+  const plugin=nativeAudio();
+  if(plugin){try{await plugin.setSpeaker({on:speakerOn});}catch(e){}}
+  else{
+    const v=$('remoteVideo');v.volume=1;
+    if(v.setSinkId){try{await v.setSinkId('');}catch(e){}}
+  }
+  updateCallUI();
+}
+async function setCallAudioActive(active){
+  const plugin=nativeAudio();
+  if(plugin){try{await plugin.setCallActive({active,speaker:speakerOn});}catch(e){}}
+}
+
 async function signal(type,payload){await api(`/api/calls/${call.id}/signal`,{method:'POST',body:JSON.stringify({type,payload})});}
 async function setupMedia(mode){
-  localStream=await navigator.mediaDevices.getUserMedia({audio:true,video:mode==='video'});
+  callMode=mode;facingMode='user';videoOn=(mode==='video');peerVideoOn=(mode==='video');
+  muted=false;speakerOn=(mode==='video');remoteVideoLive=false;videoSender=null;pendingIce=[];
+  localStream=await navigator.mediaDevices.getUserMedia({audio:true,video:videoOn?{facingMode}:false});
   $('localVideo').srcObject=localStream;
   remoteStream=new MediaStream();$('remoteVideo').srcObject=remoteStream;
   pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
-  localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
-  pc.ontrack=e=>{e.streams[0].getTracks().forEach(t=>remoteStream.addTrack(t));onAnswered();};
+  localStream.getTracks().forEach(t=>{
+    const sender=pc.addTrack(t,localStream);
+    if(t.kind==='video')videoSender=sender;
+  });
+  pc.ontrack=e=>{
+    e.streams[0].getTracks().forEach(t=>{
+      if(!remoteStream.getTracks().includes(t))remoteStream.addTrack(t);
+      if(t.kind==='video'){
+        remoteVideoLive=!t.muted;
+        t.onunmute=()=>{remoteVideoLive=true;updateCallUI();};
+        t.onmute=()=>{remoteVideoLive=false;updateCallUI();};
+        t.onended=()=>{remoteVideoLive=false;updateCallUI();};
+      }
+    });
+    $('remoteVideo').play().catch(()=>{});
+    updateCallUI();
+    if(callAnswered===false&&e.track.kind==='audio')onAnswered();
+  };
   pc.onicecandidate=e=>{if(e.candidate)signal('ice',e.candidate.toJSON()).catch(()=>{});};
-  pc.onconnectionstatechange=()=>{if(pc.connectionState==='connected')onAnswered();
-    if(['failed','disconnected','closed'].includes(pc.connectionState)&&call)$('callStatus').textContent='انقطع الاتصال.';};
+  pc.onconnectionstatechange=()=>{
+    if(pc.connectionState==='connected')onAnswered();
+    if(['failed','disconnected'].includes(pc.connectionState)&&call&&callAnswered)setCallStatus('انقطع الاتصال…');
+  };
+  await setCallAudioActive(true);
+  updateCallUI();
 }
-function showCall(title){$('callCard').classList.remove('hidden');$('callTitle').textContent=title;$('callStatus').textContent='جارٍ الاتصال…';}
+async function renegotiate(){
+  if(!pc||makingOffer)return;
+  makingOffer=true;
+  try{
+    const offer=await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await signal('offer',offer);
+  }catch(e){}finally{makingOffer=false;}
+}
 window.startCall=async(studentId,mode)=>{
   clearMsg();
+  peerName=me.role==='student'?(myTeacher?myTeacher.name:'مدرّستي')
+    :((students.find(s=>s.id===studentId)||{}).name||'الطالب');
+  showCallScreen('جارٍ الاتصال…');
   try{
     const d=await api('/api/calls',{method:'POST',body:JSON.stringify({studentId,mode})});
-    call=d.call;sessionConsumed=false;callAnswered=false;lastSignal=0;
-    showCall(mode==='video'?'مكالمة صوت وصورة':'مكالمة صوت');
+    call=d.call;if(d.call.peerName)peerName=d.call.peerName;
+    sessionConsumed=false;callAnswered=false;lastSignal=0;
     await setupMedia(mode);
+    setCallStatus('بيرن…');
+    startTones('ringback');
     const offer=await pc.createOffer();await pc.setLocalDescription(offer);
     await signal('offer',offer);pollSignals();
-    showMsg('بدأت المكالمة. رقمها للانضمام عند الحاجة: '+call.id);
+    clearTimeout(outgoingTimer);
+    outgoingTimer=setTimeout(async()=>{
+      if(call&&!callAnswered){setCallStatus('مفيش رد.');stopTones();await endCall(true);}
+    },60000);
   }catch(e){
+    stopTones();
     if(e.data&&e.data.needsRenewal){showMsg('انتهت حصص الشهر. يلزم التجديد قبل مكالمة جديدة، وتم إعلام الإدارة والمدرّسة والطالب.',false);loadAll().catch(()=>{});}
     else if(e.status===403)showMsg('المكالمة دي مش مسموحة جوه التطبيق. المدرّسة ترن على طلابها بس والطالب يرن على مدرّسته بس.',false);
     else showMsg('تعذر بدء المكالمة. تأكد من إذن الميكروفون والكاميرا.',false);
     cleanupCall();
   }
 };
-async function joinCall(callId){
+async function joinCall(callId,nameHint){
   const d=await api('/api/calls/'+encodeURIComponent(callId));
-  call=d.call;sessionConsumed=false;callAnswered=false;lastSignal=0;
-  showCall(call.mode==='video'?'مكالمة صوت وصورة':'مكالمة صوت');
+  call=d.call;peerName=d.call.peerName||nameHint||peerName||'المكالمة';
+  sessionConsumed=false;callAnswered=false;lastSignal=0;
+  showCallScreen('جارٍ الاتصال…');
   await setupMedia(call.mode);pollSignals();
 }
-$('joinBtn').addEventListener('click',async()=>{
-  try{await joinCall($('joinCallId').value.trim());}
-  catch(e){showMsg('تعذر الانضمام. تأكد من رقم المكالمة وإذن الميكروفون والكاميرا.',false);cleanupCall();}
-});
-// ---- Ringing: sound + vibration + notification, so a call rings like WhatsApp ----
-let ringCtx=null,ringTimer=null;
-function startRinging(){
-  stopRinging();
-  if(navigator.vibrate)navigator.vibrate([600,300,600,300,600]);
-  try{
-    ringCtx=new (window.AudioContext||window.webkitAudioContext)();
-    const beep=()=>{
-      if(!ringCtx)return;
-      const o=ringCtx.createOscillator(),g=ringCtx.createGain();
-      o.frequency.value=880;o.connect(g);g.connect(ringCtx.destination);
-      g.gain.setValueAtTime(0.001,ringCtx.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.25,ringCtx.currentTime+0.05);
-      g.gain.exponentialRampToValueAtTime(0.001,ringCtx.currentTime+0.7);
-      o.start();o.stop(ringCtx.currentTime+0.75);
-    };
-    beep();ringTimer=setInterval(()=>{beep();if(navigator.vibrate)navigator.vibrate([600,300,600]);},1800);
-  }catch(e){}
-  try{
-    if('Notification' in window&&Notification.permission==='granted'){
-      new Notification('مكالمة واردة — أكاديمية أهل القرآن',{body:'مكالمة واردة الآن، افتح التطبيق للرد.',tag:'incoming-call',renotify:true});
-    }
-  }catch(e){}
-}
-function stopRinging(){
-  if(ringTimer)clearInterval(ringTimer);ringTimer=null;
-  if(ringCtx){try{ringCtx.close();}catch(e){}ringCtx=null;}
-  if(navigator.vibrate)navigator.vibrate(0);
-}
-// Push registration must stay OFF until google-services.json is added to the
-// Android build: calling Push.register() without Firebase config crashes the
-// native app on student/teacher sign-in. In-app ringing works without it.
+// ---- Incoming calls: ring with sound + vibration + notification ----
 const PUSH_CONFIGURED=false;
 let notificationsSetupDone=false;
 async function setupNotifications(){
   if(notificationsSetupDone)return;notificationsSetupDone=true;
   const native=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
-  // Ask for web notification permission once ever, and never inside the
-  // Android WebView, where repeated prompts spam the user on every sign-in.
   try{
     if(!native&&'Notification' in window&&Notification.permission==='default'&&!localStorage.getItem('academyNotifAsked')){
       localStorage.setItem('academyNotifAsked','1');
@@ -395,6 +522,12 @@ async function setupNotifications(){
   }catch(e){/* no Firebase config in this build yet: in-app ringing still works */}
 }
 let incomingCheckBusy=false,incomingFailures=0,ringStopTimer=null;
+function markCallHandled(id){
+  if(!id)return;
+  const handled=JSON.parse(localStorage.getItem('academyHandledCalls')||'[]');
+  if(!handled.includes(id)){handled.push(id);localStorage.setItem('academyHandledCalls',JSON.stringify(handled.slice(-50)));}
+}
+function hideIncoming(){if(pendingIncoming)markCallHandled(pendingIncoming.id);pendingIncoming=null;$('incomingCard').classList.add('hidden');stopRinging();}
 function startIncoming(){
   stopIncoming();
   if(!me||me.role==='admin')return;
@@ -404,20 +537,30 @@ function startIncoming(){
     try{
       const d=await api('/api/my-calls');
       incomingFailures=0;
-      const c=(d.calls||[])[0];
+      // Never ring for a stale or already-handled call (phantom incoming):
+      // only fresh calls (under 60s) that this phone has not answered,
+      // rejected or let time out before.
+      const handled=JSON.parse(localStorage.getItem('academyHandledCalls')||'[]');
+      const c=(d.calls||[]).find(x=>Date.now()-(x.createdAt||0)<60000&&!handled.includes(x.id));
       if(c&&(!pendingIncoming||pendingIncoming.id!==c.id)){
         pendingIncoming=c;
-        $('incomingText').textContent=(c.mode==='video'?'مكالمة صوت وصورة':'مكالمة صوت')+' واردة الآن.';
+        $('incomingName').textContent=c.peerName||'مكالمة واردة';
+        $('incomingAvatar').textContent=initialOf(c.peerName);
+        $('incomingText').textContent=(c.mode==='video'?'مكالمة صوت وصورة':'مكالمة صوت')+' واردة…';
         $('incomingCard').classList.remove('hidden');
         startRinging();
+        try{
+          if('Notification' in window&&Notification.permission==='granted'){
+            new Notification('مكالمة واردة — أكاديمية أهل القرآن',{body:(c.peerName||'مكالمة')+' يتصل بك الآن، افتح التطبيق للرد.',tag:'incoming-call',renotify:true});
+          }
+        }catch(e){}
         clearTimeout(ringStopTimer);
-        ringStopTimer=setTimeout(stopRinging,60000);
+        ringStopTimer=setTimeout(hideIncoming,60000);
       }
-      if(!c&&pendingIncoming){pendingIncoming=null;$('incomingCard').classList.add('hidden');stopRinging();}
+      if(!c&&pendingIncoming){hideIncoming();}
     }catch(e){incomingFailures++;}
     finally{
       incomingCheckBusy=false;
-      // Back off on repeated failures instead of hammering the server.
       const delay=Math.min(4000*Math.pow(2,incomingFailures),60000);
       incomingTimer=setTimeout(check,delay);
     }
@@ -428,14 +571,15 @@ function stopIncoming(){if(incomingTimer)clearTimeout(incomingTimer);incomingTim
 $('answerBtn').addEventListener('click',async()=>{
   stopRinging();
   if(!pendingIncoming)return;
+  const inc=pendingIncoming;pendingIncoming=null;markCallHandled(inc.id);
   $('incomingCard').classList.add('hidden');
-  try{await joinCall(pendingIncoming.id);pendingIncoming=null;}
+  try{await joinCall(inc.id,inc.peerName);}
   catch(e){showMsg('تعذر الرد على المكالمة.',false);cleanupCall();}
 });
 $('rejectBtn').addEventListener('click',async()=>{
   stopRinging();
-  const c=pendingIncoming;pendingIncoming=null;$('incomingCard').classList.add('hidden');
-  if(c){call=c;try{await signal('hangup',{});await api(`/api/calls/${c.id}/end`,{method:'POST',body:'{}'});}catch(e){}call=null;}
+  const c=pendingIncoming;pendingIncoming=null;if(c)markCallHandled(c.id);$('incomingCard').classList.add('hidden');
+  if(c){call=c;try{await signal('reject',{});await api(`/api/calls/${c.id}/end`,{method:'POST',body:'{}'});}catch(e){}call=null;}
 });
 function pollSignals(){
   clearInterval(signalTimer);
@@ -445,24 +589,41 @@ function pollSignals(){
       const d=await api(`/api/calls/${call.id}/signals?since=${lastSignal}`);
       for(const s of d.signals||[]){
         lastSignal=Math.max(lastSignal,s.id);
-        if(s.type==='offer'&&pc&&!pc.currentRemoteDescription){
+        if(s.type==='offer'&&pc){
+          if(makingOffer&&pc.signalingState!=='stable')continue; // glare: keep our offer
           await pc.setRemoteDescription(s.payload);
+          for(const c of pendingIce.splice(0)){try{await pc.addIceCandidate(c);}catch(e){}}
           const ans=await pc.createAnswer();await pc.setLocalDescription(ans);
           await signal('answer',ans);
-        }else if(s.type==='answer'&&pc&&!pc.currentRemoteDescription){
+        }else if(s.type==='answer'&&pc&&pc.signalingState==='have-local-offer'){
           await pc.setRemoteDescription(s.payload);
+          for(const c of pendingIce.splice(0)){try{await pc.addIceCandidate(c);}catch(e){}}
         }else if(s.type==='ice'&&pc){
-          try{await pc.addIceCandidate(s.payload);}catch(e){}
+          if(pc.currentRemoteDescription){try{await pc.addIceCandidate(s.payload);}catch(e){}}
+          else pendingIce.push(s.payload);
+        }else if(s.type==='video'){
+          peerVideoOn=!!(s.payload&&s.payload.on);updateCallUI();
+        }else if(s.type==='reject'){
+          stopTones();setCallStatus('تم رفض المكالمة.');
+          showMsg('تم رفض المكالمة.');
+          setTimeout(()=>endCall(false),1200);break;
         }else if(s.type==='hangup'){
-          showMsg('أنهى الطرف الآخر المكالمة.');await endCall(false);break;
+          stopTones();
+          if(callAnswered)showMsg('أنهى الطرف الآخر المكالمة.');
+          await endCall(false);break;
         }
       }
     }catch(e){}
-  },1500);
+  },1200);
 }
 async function onAnswered(){
   if(callAnswered||!call)return;callAnswered=true;
-  $('callStatus').textContent='المكالمة شغالة، والتسجيل يعمل.';
+  clearTimeout(outgoingTimer);
+  stopTones();
+  setCallStatus('متصل');
+  startTimer();
+  $('remoteVideo').play().catch(()=>{});
+  updateCallUI();
   if(me.role==='teacher'){
     startRecording();
     if(!sessionConsumed){sessionConsumed=true;
@@ -502,29 +663,70 @@ async function uploadRecording(callId){
   if(!r.ok)throw new Error('upload failed');
 }
 async function endCall(notify=true){
+  stopTones();clearTimeout(outgoingTimer);
   if(!call){cleanupCall();return;}
   const callId=call.id;
   try{if(notify)await signal('hangup',{});}catch(e){}
-  try{await uploadRecording(callId);if(me&&me.role==='teacher')showMsg('انتهت المكالمة واترفع التسجيل للإدارة.');}
+  try{await uploadRecording(callId);if(me&&me.role==='teacher'&&callAnswered)showMsg('انتهت المكالمة واترفع التسجيل للإدارة.');}
   catch(e){showMsg('انتهت المكالمة، لكن تعذر رفع التسجيل.',false);}
   try{await api(`/api/calls/${callId}/end`,{method:'POST',body:'{}'});}catch(e){}
   cleanupCall();loadAll().catch(()=>{});
 }
 function cleanupCall(){
   clearInterval(signalTimer);signalTimer=null;
+  stopTones();stopTimer();clearTimeout(outgoingTimer);
+  setCallAudioActive(false);
   if(pc){try{pc.close();}catch(e){}pc=null;}
   if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
-  remoteStream=null;call=null;callAnswered=false;
+  remoteStream=null;call=null;callAnswered=false;videoOn=false;peerVideoOn=false;
+  remoteVideoLive=false;videoSender=null;pendingIce=[];
+  $('remoteVideo').srcObject=null;$('localVideo').srcObject=null;
   $('callCard').classList.add('hidden');
 }
 $('hangupBtn').addEventListener('click',()=>endCall(true));
-$('muteBtn').addEventListener('click',e=>{
+$('muteBtn').addEventListener('click',()=>{
   if(!localStream)return;const t=localStream.getAudioTracks()[0];if(!t)return;
-  t.enabled=!t.enabled;e.target.textContent=t.enabled?'كتم الصوت':'تشغيل الصوت';
+  muted=!muted;t.enabled=!muted;updateCallUI();
 });
-$('camBtn').addEventListener('click',e=>{
-  if(!localStream)return;const t=localStream.getVideoTracks()[0];if(!t)return;
-  t.enabled=!t.enabled;e.target.textContent=t.enabled?'إيقاف الكاميرا':'تشغيل الكاميرا';
+$('speakerBtn').addEventListener('click',async()=>{
+  speakerOn=!speakerOn;await applySpeaker();
+});
+$('camBtn').addEventListener('click',async()=>{
+  if(!pc||!localStream)return;
+  try{
+    if(videoOn){
+      const t=localStream.getVideoTracks()[0];
+      if(t){t.stop();localStream.removeTrack(t);}
+      if(videoSender){try{await videoSender.replaceTrack(null);}catch(e){}}
+      videoOn=false;
+      signal('video',{on:false}).catch(()=>{});
+    }else{
+      const vs=await navigator.mediaDevices.getUserMedia({video:{facingMode},audio:false});
+      const t=vs.getVideoTracks()[0];
+      localStream.addTrack(t);
+      $('localVideo').srcObject=localStream;
+      if(videoSender){await videoSender.replaceTrack(t);}
+      else{videoSender=pc.addTrack(t,localStream);await renegotiate();}
+      videoOn=true;
+      signal('video',{on:true}).catch(()=>{});
+    }
+  }catch(e){showMsg('تعذر فتح الكاميرا. تأكد من إذن الكاميرا.',false);}
+  updateCallUI();
+});
+$('switchCamBtn').addEventListener('click',async()=>{
+  if(!videoOn||!localStream)return;
+  const next=facingMode==='user'?'environment':'user';
+  try{
+    const vs=await navigator.mediaDevices.getUserMedia({video:{facingMode:{exact:next}},audio:false});
+    const t=vs.getVideoTracks()[0];
+    const old=localStream.getVideoTracks()[0];
+    if(videoSender)await videoSender.replaceTrack(t);
+    if(old){old.stop();localStream.removeTrack(old);}
+    localStream.addTrack(t);
+    $('localVideo').srcObject=localStream;
+    facingMode=next;
+  }catch(e){showMsg('مفيش كاميرا تانية متاحة على الجهاز ده.',false);}
+  updateCallUI();
 });
 
 // Auto-update: check once on open whether a newer APK is published, and
