@@ -30,7 +30,7 @@ jobs:
       - name: Build debug APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
         working-directory: android
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -44,4 +44,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "debug-${{ github.run_number }}" android/app/build/outputs/apk/debug/app-debug.apk --title "Debug APK #${{ github.run_number }}" --notes "Debug build from commit ${{ github.sha }}"
+          VERSION_CODE=$(grep -oP 'versionCode\s+\K[0-9]+' android/app/build.gradle | head -1)
+          TAG="debug-${VERSION_CODE}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" android/app/build/outputs/apk/debug/app-debug.apk --clobber
+          else
+            gh release create "$TAG" android/app/build/outputs/apk/debug/app-debug.apk --title "Debug APK #${VERSION_CODE}" --notes "Debug build from commit ${{ github.sha }}"
+          fi
