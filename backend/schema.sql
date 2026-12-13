@@ -12,3 +12,11 @@ CREATE TABLE IF NOT EXISTS device_tokens (token TEXT PRIMARY KEY, role TEXT NOT 
 CREATE INDEX IF NOT EXISTS idx_device_tokens_person ON device_tokens(role,person_id);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS session_deductions (request_id TEXT PRIMARY KEY, student_id TEXT NOT NULL, created_at INTEGER NOT NULL);
+
+CREATE TABLE IF NOT EXISTS certificates (id TEXT PRIMARY KEY, student_id TEXT NOT NULL, student_name TEXT NOT NULL, teacher_id TEXT, teacher_name TEXT, publisher_role TEXT NOT NULL, publisher_id TEXT NOT NULL, publisher_name TEXT NOT NULL, caption TEXT, b2_key TEXT NOT NULL, content_type TEXT NOT NULL, size_bytes INTEGER NOT NULL DEFAULT 0, width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending', visible INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_certificates_created ON certificates(created_at);
+CREATE TABLE IF NOT EXISTS chat_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, sender_role TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL, kind TEXT NOT NULL, body TEXT, b2_key TEXT, content_type TEXT, duration_seconds INTEGER NOT NULL DEFAULT 0, size_bytes INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'stored', created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_created ON chat_messages(id);
+CREATE TABLE IF NOT EXISTS chat_teacher_permissions (teacher_id TEXT PRIMARY KEY, can_send INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS admin_notices (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, visible INTEGER NOT NULL DEFAULT 1, starts_at INTEGER, expires_at INTEGER, sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_admin_notices_order ON admin_notices(visible,sort_order,created_at);

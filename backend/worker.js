@@ -101,6 +101,67 @@ async function showPhoneEnabled(env){
   try{ const r=await env.DB.prepare("SELECT value FROM settings WHERE key='show_phone'").first(); return !!r&&r.value==='1'; }
   catch(e){ return false; }
 }
+async function ensureFeatureTables(env){
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS certificates (
+    id TEXT PRIMARY KEY, student_id TEXT NOT NULL, student_name TEXT NOT NULL,
+    teacher_id TEXT, teacher_name TEXT, publisher_role TEXT NOT NULL, publisher_id TEXT NOT NULL,
+    publisher_name TEXT NOT NULL, caption TEXT, b2_key TEXT NOT NULL, content_type TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL DEFAULT 0, width INTEGER NOT NULL DEFAULT 0, height INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending', visible INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)`).run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_certificates_created ON certificates(created_at)').run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, sender_role TEXT NOT NULL, sender_id TEXT NOT NULL,
+    sender_name TEXT NOT NULL, kind TEXT NOT NULL, body TEXT, b2_key TEXT, content_type TEXT,
+    duration_seconds INTEGER NOT NULL DEFAULT 0, size_bytes INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'stored', created_at INTEGER NOT NULL)`).run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_chat_messages_created ON chat_messages(id)').run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS chat_teacher_permissions (
+    teacher_id TEXT PRIMARY KEY, can_send INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL)`).run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)').run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS admin_notices (
+    id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL,
+    visible INTEGER NOT NULL DEFAULT 1, starts_at INTEGER, expires_at INTEGER,
+    sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`).run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_admin_notices_order ON admin_notices(visible,sort_order,created_at)').run();
+}
+async function chatOpenEnabled(env){
+  await ensureFeatureTables(env);
+  const r=await env.DB.prepare("SELECT value FROM settings WHERE key='chat_open'").first();
+  return !r || r.value!=='0';
+}
+async function teacherCanSendChat(env,teacherId){
+  await ensureFeatureTables(env);
+  const r=await env.DB.prepare('SELECT can_send FROM chat_teacher_permissions WHERE teacher_id=?').bind(teacherId).first();
+  return !r || r.can_send!==0;
+}
+async function chatPermissions(env){
+  await ensureFeatureTables(env);
+  const rows=(await env.DB.prepare(`SELECT teachers.id, teachers.name, COALESCE(p.can_send,1) AS can_send
+    FROM teachers LEFT JOIN chat_teacher_permissions p ON p.teacher_id=teachers.id ORDER BY teachers.name`).all()).results;
+  return rows.map(r=>({teacherId:r.id,name:r.name,canSend:r.can_send!==0}));
+}
+function noticeView(r){
+  return {id:r.id,title:r.title,body:r.body,visible:r.visible!==0,startsAt:r.starts_at,expiresAt:r.expires_at,
+    sortOrder:r.sort_order,createdAt:r.created_at,updatedAt:r.updated_at};
+}
+function certificateView(r){
+  return {id:r.id,studentId:r.student_id,studentName:r.student_name,teacherId:r.teacher_id,teacherName:r.teacher_name,
+    publisherRole:r.publisher_role,publisherId:r.publisher_id,publisherName:r.publisher_name,caption:r.caption||'',
+    contentType:r.content_type,sizeBytes:r.size_bytes,width:r.width,height:r.height,visible:r.visible!==0,createdAt:r.created_at};
+}
+function chatMessageView(r){
+  return {id:r.id,senderRole:r.sender_role,senderId:r.sender_id,senderName:r.sender_name,kind:r.kind,
+    body:r.body||'',durationSeconds:r.duration_seconds,sizeBytes:r.size_bytes,createdAt:r.created_at};
+}
+function imageExtension(contentType){
+  return contentType==='image/png'?'png':contentType==='image/webp'?'webp':'jpg';
+}
+function validImageBytes(bytes,contentType){
+  if(contentType==='image/jpeg') return bytes.length>3&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff;
+  if(contentType==='image/png') return bytes.length>8&&bytes[0]===0x89&&bytes[1]===0x50&&bytes[2]===0x4e&&bytes[3]===0x47;
+  if(contentType==='image/webp') return bytes.length>12&&String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP';
+  return false;
+}
 function studentView(s,isAdmin=false){ if(!s) return null; const used = s.month_key===monthKey()?s.monthly_used:0; return {id:s.id,name:s.name,...(isAdmin?{phone:s.phone||null}:{}),phoneLast2:phoneLast2(s.phone),hasPhone:!!s.phone,teacherId:s.teacher_id,monthlyQuota:s.monthly_quota,monthlyUsed:used,remaining:Math.max(0,s.monthly_quota-used),needsRenewal: s.monthly_quota<=0 || used>=s.monthly_quota}; }
 // A ringing call that nobody answered within 60s is dead: expire it so it
 // can never ring again as a phantom incoming call on the next app open.
@@ -267,14 +328,26 @@ export default {
       }
       if(path==='/api/admin/settings' && req.method==='GET'){
         if(user.role!=='admin') return err('Administration only',403);
-        return json({ok:true,showPhone:await showPhoneEnabled(env)});
+        return json({ok:true,showPhone:await showPhoneEnabled(env),chatOpen:await chatOpenEnabled(env),chatTeachers:await chatPermissions(env)});
       }
       if(path==='/api/admin/settings' && req.method==='POST'){
         if(user.role!=='admin') return err('Administration only',403);
-        const {showPhone}=await body(req);
-        await env.DB.prepare("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)").run();
-        await env.DB.prepare("INSERT INTO settings(key,value) VALUES('show_phone',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(showPhone?'1':'0').run();
-        return json({ok:true,showPhone:!!showPhone});
+        const d=await body(req);
+        await ensureFeatureTables(env);
+        if(d.showPhone!==undefined){
+          await env.DB.prepare("INSERT INTO settings(key,value) VALUES('show_phone',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(d.showPhone?'1':'0').run();
+        }
+        if(d.chatOpen!==undefined){
+          await env.DB.prepare("INSERT INTO settings(key,value) VALUES('chat_open',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(d.chatOpen?'1':'0').run();
+        }
+        if(d.chatTeacherId!==undefined){
+          const teacher=await env.DB.prepare('SELECT id FROM teachers WHERE id=?').bind(d.chatTeacherId).first();
+          if(!teacher) return err('Teacher not found',404);
+          await env.DB.prepare(`INSERT INTO chat_teacher_permissions(teacher_id,can_send,updated_at) VALUES(?,?,?)
+            ON CONFLICT(teacher_id) DO UPDATE SET can_send=excluded.can_send,updated_at=excluded.updated_at`)
+            .bind(d.chatTeacherId,d.chatCanSend?1:0,Date.now()).run();
+        }
+        return json({ok:true,showPhone:await showPhoneEnabled(env),chatOpen:await chatOpenEnabled(env),chatTeachers:await chatPermissions(env)});
       }
       if((path==='/api/admin/teachers'||path==='/api/admin/students') && req.method==='POST'){
         if(user.role!=='admin') return err('Administration only',403);
@@ -368,6 +441,27 @@ export default {
             if(!upstream.ok&&upstream.status!==404) return err('Recording delete failed',502);
           }
         }
+        await ensureFeatureTables(env);
+        const certs=(await env.DB.prepare(role==='student'
+          ? 'SELECT * FROM certificates WHERE student_id=?'
+          : 'SELECT * FROM certificates WHERE publisher_role=? AND publisher_id=?')
+          .bind(...(role==='student'?[personId]:['teacher',personId])).all()).results;
+        for(const cert of certs){
+          if(b2Configured(env)){
+            const upstream=await b2Fetch(env,'DELETE',cert.b2_key);
+            if(!upstream.ok&&upstream.status!==404) return err('Certificate delete failed',502);
+          }
+          await env.DB.prepare('DELETE FROM certificates WHERE id=?').bind(cert.id).run();
+        }
+        const chatRows=(await env.DB.prepare('SELECT * FROM chat_messages WHERE sender_role=? AND sender_id=?').bind(role,personId).all()).results;
+        for(const msg of chatRows){
+          if(msg.b2_key&&b2Configured(env)){
+            const upstream=await b2Fetch(env,'DELETE',msg.b2_key);
+            if(!upstream.ok&&upstream.status!==404) return err('Chat voice delete failed',502);
+          }
+        }
+        await env.DB.prepare('DELETE FROM chat_messages WHERE sender_role=? AND sender_id=?').bind(role,personId).run();
+        if(role==='teacher') await env.DB.prepare('DELETE FROM chat_teacher_permissions WHERE teacher_id=?').bind(personId).run();
         await env.DB.prepare(`DELETE FROM recordings WHERE ${col}=?`).bind(personId).run();
         await env.DB.prepare(`DELETE FROM signals WHERE call_id IN (SELECT id FROM calls WHERE ${col}=?)`).bind(personId).run();
         await env.DB.prepare(`DELETE FROM calls WHERE ${col}=?`).bind(personId).run();
@@ -459,6 +553,244 @@ export default {
           : await env.DB.prepare('SELECT name FROM teachers WHERE id=?').bind(call.teacher_id).first();
         return json({ok:true,call:{id:call.id,teacherId:call.teacher_id,studentId:call.student_id,mode:call.mode,status:call.status,peerName:peerRow?peerRow.name:null}});
       }
+
+
+      // ---- Administration notices on the home page: every signed-in user
+      // sees active visible notices; only administration manages them.
+      if(path==='/api/notices' && req.method==='GET'){
+        await ensureFeatureTables(env);
+        const now=Date.now();
+        const rows=user.role==='admin'
+          ? (await env.DB.prepare('SELECT * FROM admin_notices ORDER BY sort_order ASC, created_at DESC LIMIT 100').all()).results
+          : (await env.DB.prepare(`SELECT * FROM admin_notices WHERE visible=1
+              AND (starts_at IS NULL OR starts_at<=?) AND (expires_at IS NULL OR expires_at>?)
+              ORDER BY sort_order ASC, created_at DESC LIMIT 100`).bind(now,now).all()).results;
+        return json({ok:true,notices:rows.map(noticeView)});
+      }
+      if(path==='/api/admin/notices' && req.method==='POST'){
+        if(user.role!=='admin') return err('Administration only',403);
+        await ensureFeatureTables(env);
+        const d=await body(req);
+        const title=String(d.title||'').trim().slice(0,120);
+        const text=String(d.body||'').trim().slice(0,1000);
+        if(!title||!text) return err('title and body are required');
+        const expiresAt=d.expiresAt?Number(d.expiresAt):null;
+        if(expiresAt!==null&&(!Number.isFinite(expiresAt)||expiresAt<=Date.now())) return err('Expiry must be in the future');
+        const id=crypto.randomUUID();const now=Date.now();
+        await env.DB.prepare(`INSERT INTO admin_notices
+          (id,title,body,visible,starts_at,expires_at,sort_order,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?)`)
+          .bind(id,title,text,d.visible===false?0:1,null,expiresAt,Math.round(Number(d.sortOrder)||0),now,now).run();
+        const row=await env.DB.prepare('SELECT * FROM admin_notices WHERE id=?').bind(id).first();
+        return json({ok:true,notice:noticeView(row)});
+      }
+      const noticeEditMatch=path.match(/^\/api\/admin\/notices\/([^/]+)$/);
+      if(noticeEditMatch && req.method==='POST'){
+        if(user.role!=='admin') return err('Administration only',403);
+        await ensureFeatureTables(env);
+        const id=decodeURIComponent(noticeEditMatch[1]);
+        const row=await env.DB.prepare('SELECT * FROM admin_notices WHERE id=?').bind(id).first();
+        if(!row) return err('Notice not found',404);
+        const d=await body(req);
+        const title=d.title!==undefined?String(d.title).trim().slice(0,120):row.title;
+        const text=d.body!==undefined?String(d.body).trim().slice(0,1000):row.body;
+        if(!title||!text) return err('title and body are required');
+        const expiresAt=d.expiresAt!==undefined?(d.expiresAt?Number(d.expiresAt):null):row.expires_at;
+        if(expiresAt!==null&&(!Number.isFinite(expiresAt)||expiresAt<=Date.now())) return err('Expiry must be in the future');
+        const visible=d.visible!==undefined?(d.visible?1:0):row.visible;
+        const sortOrder=d.sortOrder!==undefined?Math.round(Number(d.sortOrder)||0):row.sort_order;
+        await env.DB.prepare('UPDATE admin_notices SET title=?,body=?,visible=?,expires_at=?,sort_order=?,updated_at=? WHERE id=?')
+          .bind(title,text,visible,expiresAt,sortOrder,Date.now(),id).run();
+        const updated=await env.DB.prepare('SELECT * FROM admin_notices WHERE id=?').bind(id).first();
+        return json({ok:true,notice:noticeView(updated)});
+      }
+      if(noticeEditMatch && req.method==='DELETE'){
+        if(user.role!=='admin') return err('Administration only',403);
+        await ensureFeatureTables(env);
+        const r=await env.DB.prepare('DELETE FROM admin_notices WHERE id=?').bind(decodeURIComponent(noticeEditMatch[1])).run();
+        if(!r.meta.changes) return err('Notice not found',404);
+        return json({ok:true,deleted:decodeURIComponent(noticeEditMatch[1])});
+      }
+
+      // ---- Certificates page: every signed-in user can view visible
+      // certificates. A teacher publishes only for their own student;
+      // administration publishes for any student and controls visibility.
+      if(path==='/api/certificates' && req.method==='GET'){
+        await ensureFeatureTables(env);
+        let rows;
+        if(user.role==='admin'){
+          rows=(await env.DB.prepare("SELECT * FROM certificates WHERE status='stored' ORDER BY created_at DESC LIMIT 200").all()).results;
+        }else if(user.role==='teacher'){
+          rows=(await env.DB.prepare("SELECT * FROM certificates WHERE status='stored' AND visible=1 ORDER BY created_at DESC LIMIT 200").all()).results;
+        }else{
+          rows=(await env.DB.prepare("SELECT * FROM certificates WHERE status='stored' AND visible=1 ORDER BY created_at DESC LIMIT 200").all()).results;
+        }
+        return json({ok:true,certificates:rows.map(certificateView)});
+      }
+      if(path==='/api/certificates/init' && req.method==='POST'){
+        if(user.role==='student') return err('Students can view certificates only',403);
+        await ensureFeatureTables(env);
+        const d=await body(req);
+        const student=await getStudent(env,d.studentId);
+        if(!student) return err('Student not found',404);
+        if(user.role==='teacher'&&student.teacher_id!==user.personId) return err("Not this teacher's student",403);
+        const contentType=String(d.contentType||'').toLowerCase();
+        if(!['image/jpeg','image/png','image/webp'].includes(contentType)) return err('Certificate image must be JPG, PNG or WebP',400);
+        const sizeBytes=Math.round(Number(d.sizeBytes)||0);
+        if(sizeBytes<=0||sizeBytes>12*1024*1024) return err('Certificate image must be between 1 byte and 12 MB',400);
+        const teacher=await env.DB.prepare('SELECT id,name FROM teachers WHERE id=?').bind(student.teacher_id).first();
+        const id=crypto.randomUUID();
+        const key=`certificates/${student.id}/${id}.${imageExtension(contentType)}`;
+        const caption=String(d.caption||'').trim().slice(0,300);
+        await env.DB.prepare(`INSERT INTO certificates
+          (id,student_id,student_name,teacher_id,teacher_name,publisher_role,publisher_id,publisher_name,caption,b2_key,content_type,size_bytes,width,height,status,visible,created_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+          .bind(id,student.id,student.name,student.teacher_id,teacher?teacher.name:null,user.role,user.personId,user.name,caption,key,contentType,sizeBytes,
+            Math.max(0,Math.round(Number(d.width)||0)),Math.max(0,Math.round(Number(d.height)||0)),'pending',1,Date.now()).run();
+        return json({ok:true,certificateId:id,uploadPath:`/api/certificates/${id}/upload`});
+      }
+      const certUploadMatch=path.match(/^\/api\/certificates\/([^/]+)\/upload$/);
+      if(certUploadMatch && req.method==='PUT'){
+        await ensureFeatureTables(env);
+        const cert=await env.DB.prepare('SELECT * FROM certificates WHERE id=?').bind(decodeURIComponent(certUploadMatch[1])).first();
+        if(!cert) return err('Certificate not found',404);
+        if(!(user.role==='admin'||(user.role==='teacher'&&cert.publisher_role==='teacher'&&cert.publisher_id===user.personId))) return err('Certificate publisher or administration only',403);
+        if(!b2Configured(env)) return err('B2 is not configured',503,{code:'b2_not_configured'});
+        const uploadBody=await req.arrayBuffer();
+        if(!uploadBody.byteLength||uploadBody.byteLength>12*1024*1024) return err('Certificate image must be between 1 byte and 12 MB',400);
+        if(!validImageBytes(new Uint8Array(uploadBody),cert.content_type)) return err('Uploaded file is not a valid certificate image',400);
+        const upstream=await b2Fetch(env,'PUT',cert.b2_key,uploadBody,cert.content_type);
+        if(!upstream.ok) return err('Certificate upload failed',502,{upstreamStatus:upstream.status});
+        await env.DB.prepare("UPDATE certificates SET status='stored',size_bytes=? WHERE id=?").bind(uploadBody.byteLength,cert.id).run();
+        const stored=await env.DB.prepare('SELECT * FROM certificates WHERE id=?').bind(cert.id).first();
+        return json({ok:true,certificate:certificateView(stored)});
+      }
+      const certImageMatch=path.match(/^\/api\/certificates\/([^/]+)\/image$/);
+      if(certImageMatch && req.method==='GET'){
+        await ensureFeatureTables(env);
+        const cert=await env.DB.prepare('SELECT * FROM certificates WHERE id=?').bind(decodeURIComponent(certImageMatch[1])).first();
+        if(!cert||cert.status!=='stored') return err('Certificate not found',404);
+        const canView=cert.visible!==0||user.role==='admin';
+        if(!canView) return err('Certificate is hidden by administration',403);
+        if(!b2Configured(env)) return err('B2 is not configured',503,{code:'b2_not_configured'});
+        const upstream=await b2Fetch(env,'GET',cert.b2_key);
+        if(!upstream.ok) return err('Certificate fetch failed',502);
+        return new Response(upstream.body,{headers:{'content-type':cert.content_type,'cache-control':'private, max-age=300','access-control-allow-origin':'*'}});
+      }
+      const certVisibilityMatch=path.match(/^\/api\/certificates\/([^/]+)\/visibility$/);
+      if(certVisibilityMatch && req.method==='POST'){
+        if(user.role!=='admin') return err('Administration only',403);
+        await ensureFeatureTables(env);
+        const d=await body(req);
+        const r=await env.DB.prepare('UPDATE certificates SET visible=? WHERE id=?').bind(d.visible?1:0,decodeURIComponent(certVisibilityMatch[1])).run();
+        if(!r.meta.changes) return err('Certificate not found',404);
+        return json({ok:true,visible:!!d.visible});
+      }
+      const certDeleteMatch=path.match(/^\/api\/certificates\/([^/]+)$/);
+      if(certDeleteMatch && req.method==='DELETE'){
+        await ensureFeatureTables(env);
+        const cert=await env.DB.prepare('SELECT * FROM certificates WHERE id=?').bind(decodeURIComponent(certDeleteMatch[1])).first();
+        if(!cert) return err('Certificate not found',404);
+        if(!(user.role==='admin'||(user.role==='teacher'&&cert.publisher_role==='teacher'&&cert.publisher_id===user.personId))) return err('Certificate publisher or administration only',403);
+        if(b2Configured(env)){
+          const upstream=await b2Fetch(env,'DELETE',cert.b2_key);
+          if(!upstream.ok&&upstream.status!==404) return err('Certificate delete failed',502);
+        }
+        await env.DB.prepare('DELETE FROM certificates WHERE id=?').bind(cert.id).run();
+        return json({ok:true,deleted:cert.id});
+      }
+
+      // ---- One internal group chat for teachers + administration only.
+      // Text and voice notes only; students have no API access at all.
+      async function requireChatAccess(){
+        if(user.role!=='admin'&&user.role!=='teacher') return err('Teachers and administration only',403);
+        await ensureFeatureTables(env);
+        return null;
+      }
+      async function requireChatSend(){
+        const denied=await requireChatAccess(); if(denied) return denied;
+        if(user.role==='admin') return null;
+        if(!await chatOpenEnabled(env)) return err('Chat is closed by administration',403,{code:'chat_closed'});
+        if(!await teacherCanSendChat(env,user.personId)) return err('You are blocked from sending by administration',403,{code:'chat_blocked'});
+        return null;
+      }
+      if(path==='/api/chat/messages' && req.method==='GET'){
+        const denied=await requireChatAccess(); if(denied) return denied;
+        const after=Math.max(0,Number(url.searchParams.get('after'))||0);
+        const rows=(await env.DB.prepare(`SELECT * FROM chat_messages WHERE status='stored' AND id>? ORDER BY id ASC LIMIT 200`).bind(after).all()).results;
+        return json({ok:true,messages:rows.map(chatMessageView),chatOpen:await chatOpenEnabled(env),
+          canSend:user.role==='admin'||(await chatOpenEnabled(env)&&await teacherCanSendChat(env,user.personId)),
+          blocked:user.role==='teacher'&&!await teacherCanSendChat(env,user.personId),
+          ...(user.role==='admin'?{teachers:await chatPermissions(env)}:{})});
+      }
+      if(path==='/api/chat/messages' && req.method==='POST'){
+        const denied=await requireChatSend(); if(denied) return denied;
+        const d=await body(req);
+        const text=String(d.body||'').trim();
+        if(!text) return err('Message is required');
+        if(text.length>2000) return err('Message is too long',400);
+        const r=await env.DB.prepare(`INSERT INTO chat_messages
+          (sender_role,sender_id,sender_name,kind,body,status,created_at) VALUES(?,?,?,?,?,'stored',?)`)
+          .bind(user.role,user.personId,user.name,'text',text,Date.now()).run();
+        const msg=await env.DB.prepare('SELECT * FROM chat_messages WHERE id=?').bind(r.meta.last_row_id).first();
+        return json({ok:true,message:chatMessageView(msg)});
+      }
+      if(path==='/api/chat/voice/init' && req.method==='POST'){
+        const denied=await requireChatSend(); if(denied) return denied;
+        const d=await body(req);
+        const contentType=String(d.contentType||'audio/webm').split(';')[0].toLowerCase();
+        if(!['audio/webm','audio/ogg','audio/mp4','audio/mpeg','audio/wav','audio/x-wav'].includes(contentType)) return err('Voice note format is not supported',400);
+        const sizeBytes=Math.round(Number(d.sizeBytes)||0);
+        const durationSeconds=Math.round(Number(d.durationSeconds)||0);
+        if(sizeBytes<=0||sizeBytes>10*1024*1024) return err('Voice note must be between 1 byte and 10 MB',400);
+        if(durationSeconds<=0||durationSeconds>300) return err('Voice note duration must be up to 5 minutes',400);
+        const ext=contentType==='audio/ogg'?'ogg':contentType==='audio/mp4'?'m4a':contentType==='audio/mpeg'?'mp3':contentType.includes('wav')?'wav':'webm';
+        const key=`chat-voice/${user.role}-${user.personId}/${crypto.randomUUID()}.${ext}`;
+        const r=await env.DB.prepare(`INSERT INTO chat_messages
+          (sender_role,sender_id,sender_name,kind,b2_key,content_type,duration_seconds,size_bytes,status,created_at)
+          VALUES(?,?,?,?,?,?,?,?, 'pending',?)`)
+          .bind(user.role,user.personId,user.name,'voice',key,contentType,durationSeconds,sizeBytes,Date.now()).run();
+        return json({ok:true,messageId:r.meta.last_row_id,uploadPath:`/api/chat/messages/${r.meta.last_row_id}/voice-upload`});
+      }
+      const chatVoiceUploadMatch=path.match(/^\/api\/chat\/messages\/(\d+)\/voice-upload$/);
+      if(chatVoiceUploadMatch && req.method==='PUT'){
+        const denied=await requireChatSend(); if(denied) return denied;
+        const msg=await env.DB.prepare('SELECT * FROM chat_messages WHERE id=?').bind(Number(chatVoiceUploadMatch[1])).first();
+        if(!msg||msg.kind!=='voice') return err('Voice message not found',404);
+        if(!(msg.sender_role===user.role&&msg.sender_id===user.personId)) return err('Voice sender only',403);
+        if(!b2Configured(env)) return err('B2 is not configured',503,{code:'b2_not_configured'});
+        const uploadBody=await req.arrayBuffer();
+        if(!uploadBody.byteLength||uploadBody.byteLength>10*1024*1024) return err('Voice note must be between 1 byte and 10 MB',400);
+        const upstream=await b2Fetch(env,'PUT',msg.b2_key,uploadBody,msg.content_type);
+        if(!upstream.ok) return err('Voice upload failed',502,{upstreamStatus:upstream.status});
+        await env.DB.prepare("UPDATE chat_messages SET status='stored',size_bytes=? WHERE id=?").bind(uploadBody.byteLength,msg.id).run();
+        const stored=await env.DB.prepare('SELECT * FROM chat_messages WHERE id=?').bind(msg.id).first();
+        return json({ok:true,message:chatMessageView(stored)});
+      }
+      const chatVoiceMatch=path.match(/^\/api\/chat\/messages\/(\d+)\/voice$/);
+      if(chatVoiceMatch && req.method==='GET'){
+        const denied=await requireChatAccess(); if(denied) return denied;
+        const msg=await env.DB.prepare('SELECT * FROM chat_messages WHERE id=?').bind(Number(chatVoiceMatch[1])).first();
+        if(!msg||msg.kind!=='voice'||msg.status!=='stored'||!msg.b2_key) return err('Voice message not found',404);
+        if(!b2Configured(env)) return err('B2 is not configured',503,{code:'b2_not_configured'});
+        const upstream=await b2Fetch(env,'GET',msg.b2_key);
+        if(!upstream.ok) return err('Voice fetch failed',502);
+        return new Response(upstream.body,{headers:{'content-type':msg.content_type||'audio/webm','cache-control':'private, max-age=300','access-control-allow-origin':'*'}});
+      }
+      const chatDeleteMatch=path.match(/^\/api\/chat\/messages\/(\d+)$/);
+      if(chatDeleteMatch && req.method==='DELETE'){
+        const denied=await requireChatAccess(); if(denied) return denied;
+        const msg=await env.DB.prepare('SELECT * FROM chat_messages WHERE id=?').bind(Number(chatDeleteMatch[1])).first();
+        if(!msg) return err('Message not found',404);
+        if(!(user.role==='admin'||(msg.sender_role===user.role&&msg.sender_id===user.personId))) return err('Message sender or administration only',403);
+        if(msg.b2_key&&b2Configured(env)){
+          const upstream=await b2Fetch(env,'DELETE',msg.b2_key);
+          if(!upstream.ok&&upstream.status!==404) return err('Voice delete failed',502);
+        }
+        await env.DB.prepare('DELETE FROM chat_messages WHERE id=?').bind(msg.id).run();
+        return json({ok:true,deleted:msg.id});
+      }
+
       if(path==='/api/recordings/init'&&req.method==='POST'){
         const {callId,contentType,durationSeconds,sizeBytes}=await body(req);
         const call=await env.DB.prepare('SELECT * FROM calls WHERE id=?').bind(callId).first();

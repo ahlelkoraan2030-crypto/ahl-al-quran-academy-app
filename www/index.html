@@ -13,7 +13,7 @@ main{max-width:760px;margin:0 auto;padding:16px 14px 40px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(0,0,0,.05)}
 h2{margin:0 0 12px;font-size:19px;color:var(--green)}h3{margin:16px 0 8px;font-size:16px}
 label{display:block;margin:12px 0 5px;font-weight:600;font-size:14px}
-input,select{width:100%;padding:12px;border:1px solid #c9c2ab;border-radius:10px;font-size:16px;background:#fff;color:var(--text)}
+input,select,textarea{width:100%;padding:12px;border:1px solid #c9c2ab;border-radius:10px;font-size:16px;background:#fff;color:var(--text);font-family:inherit}textarea{resize:vertical;min-height:52px}
 button{border:0;border-radius:10px;padding:12px 16px;font-size:15px;font-weight:700;cursor:pointer;background:var(--green2);color:#fff;margin:6px 0 6px 6px}
 button.secondary{background:#eef3ee;color:var(--green);border:1px solid var(--green2)}
 button.danger{background:var(--danger)}button.gold{background:var(--gold);color:#2a2103}
@@ -51,6 +51,30 @@ video{background:#10251a;object-fit:cover}
 .rec{border-top:1px solid var(--line);padding:10px 0}
 audio{width:100%;margin-top:8px}
 footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
+.certGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.cert{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fffdf4}
+.cert img{display:block;width:100%;height:230px;object-fit:contain;background:#fff;cursor:zoom-in}
+.certBody{padding:12px}.certBody b{font-size:17px;color:var(--green)}
+.certOverlay{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px}
+.certOverlay img{max-width:100%;max-height:82vh;object-fit:contain;background:#fff;border-radius:8px}
+.chatBox{max-height:520px;overflow:auto;border:1px solid var(--line);border-radius:14px;padding:12px;background:#fcfaf3}
+.chatMsg{max-width:88%;margin:8px 0;padding:10px 12px;border-radius:14px;background:#fff;border:1px solid var(--line);white-space:pre-wrap;word-break:break-word}
+.chatMsg.mine{margin-inline-start:auto;background:#e5f4e8;border-color:#bcdcc2}
+.chatMsg .who{font-weight:800;color:var(--green);font-size:14px}
+.chatMsg .when{color:var(--muted);font-size:12px;margin-top:4px}
+.chatMsg button{padding:6px 10px;font-size:13px}
+.permissionRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.permissionRow label{display:flex;align-items:center;gap:8px;margin:0}
+.permissionRow input{width:auto}
+.noticeCard{border-color:var(--gold);background:linear-gradient(180deg,#fffdf4,#fff)}
+.noticeSlide{min-height:118px;border:1px solid var(--line);border-radius:14px;padding:16px;background:#fff;transition:opacity .35s}
+.noticeSlide h3{margin:0 0 8px;color:var(--green);font-size:20px}
+.noticeSlide p{margin:0;white-space:pre-wrap;line-height:1.7;font-size:16px}
+.noticeControls{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
+.noticeDots{display:flex;gap:7px;justify-content:center;flex:1}
+.noticeDot{width:11px;height:11px;border-radius:50%;background:#d8d0b8;border:0;padding:0;margin:0;cursor:pointer}
+.noticeDot.active{background:var(--green2);transform:scale(1.25)}
+.noticeAdminItem{border-top:1px solid var(--line);padding:10px 0}
 </style>
 </head>
 <body>
@@ -119,6 +143,30 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
     </div>
   </div>
 
+  <div id="noticesCard" class="card noticeCard">
+    <h2>إشعارات الإدارة</h2>
+    <div id="noticeCarousel"><p class="muted">جارٍ تحميل إشعارات الإدارة…</p></div>
+    <div id="noticeControls" class="noticeControls hidden">
+      <button class="secondary" id="noticePrevBtn" aria-label="الإشعار السابق">السابق</button>
+      <div id="noticeDots" class="noticeDots"></div>
+      <button class="secondary" id="noticeNextBtn" aria-label="الإشعار التالي">التالي</button>
+    </div>
+    <div id="noticeAdmin" class="hidden">
+      <h3 id="noticeFormTitle">إضافة إشعار جديد</h3>
+      <label for="noticeTitle">عنوان الإشعار</label>
+      <input id="noticeTitle" maxlength="120" placeholder="مثال: تنبيه مهم">
+      <label for="noticeBody">نص الإشعار</label>
+      <textarea id="noticeBody" maxlength="1000" placeholder="اكتب الإشعار اللي هيشوفه كل المستخدمين"></textarea>
+      <div class="row">
+        <div><label for="noticeExpiry">ينتهي في (اختياري)</label><input id="noticeExpiry" type="datetime-local"></div>
+        <div><label for="noticeSort">ترتيب الظهور</label><input id="noticeSort" type="number" value="0"></div>
+      </div>
+      <button id="saveNoticeBtn" class="gold">نشر الإشعار</button>
+      <button id="cancelNoticeEditBtn" class="secondary hidden">إلغاء التعديل</button>
+      <div id="noticeAdminList"></div>
+    </div>
+  </div>
+
   <div id="dialCard" class="card hidden">
     <h2>المكالمة</h2>
     <p class="muted" id="dialHint">اضغط اسم الطرف الآخر والمكالمة تبدأ جوه التطبيق بالإنترنت، وأرقام التليفون عند الإدارة بس.</p>
@@ -128,6 +176,51 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
   <div class="card">
     <h2 id="studentsTitle">الطلاب</h2>
     <div id="students"></div>
+  </div>
+
+  <div id="certificatesCard" class="card">
+    <h2>شهادات التقدير</h2>
+    <p class="muted">شهادات طلاب الأكاديمية، اضغط الصورة عشان تكبر وتتقرى بوضوح.</p>
+    <div id="certPublish" class="hidden">
+      <h3>نشر شهادة تقدير</h3>
+      <label for="certStudent">الطالب</label>
+      <select id="certStudent"></select>
+      <label for="certCaption">تعليق قصير (اختياري)</label>
+      <input id="certCaption" maxlength="300" placeholder="مثال: لإتمامه جزء عمّ بتقدير ممتاز">
+      <label for="certFile">صورة الشهادة</label>
+      <input id="certFile" type="file" accept="image/jpeg,image/png,image/webp">
+      <button id="publishCertBtn" class="gold" style="width:100%">نشر الشهادة</button>
+      <p class="muted">الصورة تتحفظ بجودتها الأصلية لحد ١٢ ميجا، والمدرس ينشر لطلابه بس.</p>
+    </div>
+    <div id="certificates"><p class="muted">جارٍ تحميل الشهادات…</p></div>
+  </div>
+
+  <div id="chatCard" class="card hidden">
+    <h2>شات المدرسين والإدارة</h2>
+    <p class="muted">شات جماعي داخلي للمدرسين والإدارة بس، كتابة وفويس فقط.</p>
+    <div id="chatAdminControls" class="hidden">
+      <label style="display:flex;gap:8px;align-items:center">
+        <input type="checkbox" id="chatOpenToggle" style="width:auto" checked>
+        الشات مفتوح للمدرسين
+      </label>
+      <p class="muted">قفل الشات يمنع كل المدرسين من الإرسال، والإدارة تقدر تبعت وتشوف دايمًا. الحجب يمنع المدرس من الكتابة والفويس ويخليه يشوف الشات بس.</p>
+      <div id="chatPermissions"></div>
+    </div>
+    <p id="chatState" class="warn hidden"></p>
+    <div id="chatMessages" class="chatBox"><p class="muted">جارٍ تحميل الشات…</p></div>
+    <label for="chatText">رسالة</label>
+    <textarea id="chatText" maxlength="2000" placeholder="اكتب رسالتك للمدرسين والإدارة"></textarea>
+    <div class="row">
+      <button id="sendChatBtn">إرسال</button>
+      <button id="voiceChatBtn" class="secondary">تسجيل فويس</button>
+      <button id="cancelVoiceBtn" class="secondary hidden">إلغاء الفويس</button>
+    </div>
+    <p id="voiceState" class="muted"></p>
+  </div>
+
+  <div id="certOverlay" class="certOverlay hidden">
+    <img id="certOverlayImg" alt="شهادة تقدير">
+    <button id="closeCertOverlay" class="gold">إغلاق</button>
   </div>
 
   <div id="adminCard" class="card hidden">
@@ -192,10 +285,10 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
 <script>
 'use strict';
 const API='https://ahl-al-quran-academy-api.ahl-elkoraan-academy.workers.dev';
-const APP_VERSION=12;
+const APP_VERSION=13;
 const $=id=>document.getElementById(id);
 let me=null, token=localStorage.getItem('academyToken')||'';
-let students=[], teachers=[];
+let students=[], teachers=[], certificates=[], notices=[], noticeIndex=0, noticeTimer=null, noticePaused=false, editingNoticeId=null, chatMessages=[], chatState={chatOpen:true,canSend:false,blocked:false,teachers:[]}, chatTimer=null, chatSignature='', certObjectUrls=[];
 let pc=null, localStream=null, remoteStream=null, call=null, signalTimer=null, incomingTimer=null;
 let lastSignal=0, recorder=null, recChunks=[], sessionConsumed=false, callAnswered=false, pendingIncoming=null;
 
@@ -249,7 +342,7 @@ $('loginBtn').addEventListener('click',async()=>{
   }catch(e){showMsg(e.status===403?'الرمز غير صحيح.':e.status===404?'رقم التليفون أو الاسم غير مسجل. تأكد منه كما سجلته الإدارة.':'تعذر الاتصال بالخادم. حاول مرة أخرى.',false);}
   finally{$('loginBtn').disabled=false;$('loginBtn').textContent='دخول';}
 });
-$('logoutBtn').addEventListener('click',()=>{endCall(false);stopIncoming();token='';me=null;localStorage.removeItem('academyToken');$('appCard').classList.add('hidden');$('loginCard').classList.remove('hidden');});
+$('logoutBtn').addEventListener('click',()=>{endCall(false);stopIncoming();stopChatPolling();stopNoticeCarousel();token='';me=null;localStorage.removeItem('academyToken');$('appCard').classList.add('hidden');$('loginCard').classList.remove('hidden');});
 $('refreshBtn').addEventListener('click',()=>loadAll().catch(e=>showMsg('تعذر التحديث.',false)));
 
 let enteringApp=false;
@@ -259,23 +352,33 @@ async function enterApp(){
   $('loginCard').classList.add('hidden');$('appCard').classList.remove('hidden');
   $('who').textContent=me.name;$('roleLabel').textContent=roleAr(me.role);
   $('adminCard').classList.toggle('hidden',me.role!=='admin');
+  $('chatCard').classList.toggle('hidden',me.role==='student');
+  $('certPublish').classList.toggle('hidden',me.role==='student');
+  $('chatAdminControls').classList.toggle('hidden',me.role!=='admin');
+  $('noticeAdmin').classList.toggle('hidden',me.role!=='admin');
   $('dialCard').classList.toggle('hidden',me.role==='admin');
   $('dialHint').textContent=me.role==='teacher'?'اضغط مكالمة جنب اسم الطالب من قائمة طلابك تحت، والمكالمة جوه التطبيق بالإنترنت لطلابك بس وأرقامهم عند الإدارة بس.':'اضغط مكالمة جنب اسم مدرسك، والمكالمة جوه التطبيق بالإنترنت ورقمه عند الإدارة بس.';
   $('studentsTitle').textContent=me.role==='student'?'حصصي':me.role==='teacher'?'طلابي':'الطلاب';
   try{await loadAll();}catch(e){showMsg('دخلت بنجاح، بس تحميل البيانات اتأخر. اضغط تحديث.',false);}
-  startIncoming();setupNotifications();
+  startIncoming();setupNotifications();startChatPolling();
   }finally{enteringApp=false;}
 }
 let myTeacher=null;
 async function loadAll(){
-  const d=await api('/api/my-students');students=d.students||[];renderStudents();
+  const d=await api('/api/my-students');students=d.students||[];renderStudents();renderCertStudentOptions();
+  await loadNotices().catch(()=>{});
+  await loadCertificates().catch(()=>{});
+  if(me.role!=='student')await loadChat().catch(()=>{});
   if(me.role==='student'){
     try{const t=await api('/api/my-teacher');myTeacher=t.teacher;renderMyTeacher();}catch(e){}
   }
   if(me.role==='admin'){
     const t=await api('/api/teachers');teachers=t.teachers||[];renderAdminLists();
     const r=await api('/api/recordings');renderRecordings(r.recordings||[]);
-    try{const st=await api('/api/admin/settings');$('showPhoneToggle').checked=!!st.showPhone;}catch(e){}
+    try{const st=await api('/api/admin/settings');$('showPhoneToggle').checked=!!st.showPhone;
+      if(st.chatOpen!==undefined)chatState.chatOpen=!!st.chatOpen;
+      if(st.chatTeachers)chatState.teachers=st.chatTeachers;
+      renderChatControls();}catch(e){}
   }
 }
 function renderMyTeacher(){
@@ -396,7 +499,7 @@ $('resetPinBtn').addEventListener('click',async()=>{
   $('resetPin').value='';showMsg('تم تغيير الرمز.');}
   catch(e){showMsg('تعذر تغيير الرمز.',false);}
 });
-function fmtDuration(sec){sec=Math.max(0,Math.round(sec||0));return String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');}
+function fmtSeconds(sec){sec=Math.max(0,Math.round(sec||0));return String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0');}
 function renderRecordings(rows){
   const box=$('recordings');
   $('deleteAllRecsBtn').classList.toggle('hidden',!rows.length);
@@ -404,7 +507,7 @@ function renderRecordings(rows){
   const sName=id=>(students.find(s=>s.id===id)||{}).name||'طالب';
   const tName=id=>(teachers.find(t=>t.id===id)||{}).name||'مدرس';
   box.innerHTML=rows.map(r=>`<div class="rec"><b>${esc(sName(r.student_id))}</b> مع ${esc(tName(r.teacher_id))}
-    <div class="muted">${new Date(r.created_at).toLocaleString('ar-EG')} — ${r.status==='stored'?'محفوظ':'قيد الرفع'}${r.duration_seconds?' — مدة التسجيل '+fmtDuration(r.duration_seconds):''}${r.size_bytes?' — '+(r.size_bytes/1024).toFixed(0)+' كيلوبايت':''}</div>
+    <div class="muted">${new Date(r.created_at).toLocaleString('ar-EG')} — ${r.status==='stored'?'محفوظ':'قيد الرفع'}${r.duration_seconds?' — مدة التسجيل '+fmtSeconds(r.duration_seconds):''}${r.size_bytes?' — '+(r.size_bytes/1024).toFixed(0)+' كيلوبايت':''}</div>
     <div class="row">${r.status==='stored'?`<button class="secondary" onclick="playRec('${r.id}',this)">تشغيل التسجيل</button>`:''}
     <button class="secondary" style="color:#b3261e;border-color:#b3261e" onclick="deleteRec('${r.id}',this)">مسح التسجيل</button></div><span></span></div>`).join('');
 }
@@ -441,6 +544,415 @@ window.playRec=async(id,btn)=>{
   catch(e){showMsg('تعذر تشغيل التسجيل.',false);}
   finally{btn.disabled=false;}
 };
+
+
+// ---- Administration notices carousel (all signed-in users) ----
+async function loadNotices(){
+  const d=await api('/api/notices');
+  notices=d.notices||[];
+  if(noticeIndex>=visibleNotices().length)noticeIndex=0;
+  renderNotices();
+}
+function visibleNotices(){
+  const now=Date.now();
+  return notices.filter(n=>n.visible&&(!n.expiresAt||n.expiresAt>now));
+}
+function renderNotices(){
+  const list=visibleNotices();
+  const box=$('noticeCarousel');
+  if(!list.length){
+    box.innerHTML='<p class="muted">لا توجد إشعارات من الإدارة دلوقتي.</p>';
+    $('noticeControls').classList.add('hidden');
+  }else{
+    if(noticeIndex>=list.length)noticeIndex=0;
+    const n=list[noticeIndex];
+    box.innerHTML=`<article class="noticeSlide" id="noticeSlide">
+      <h3>${esc(n.title)}</h3><p>${esc(n.body)}</p>
+      <div class="muted" style="margin-top:10px">${new Date(n.createdAt).toLocaleDateString('ar-EG')}${list.length>1?' — إشعار '+(noticeIndex+1)+' من '+list.length:''}</div>
+    </article>`;
+    $('noticeControls').classList.toggle('hidden',list.length<2);
+    $('noticeDots').innerHTML=list.map((x,i)=>`<button class="noticeDot ${i===noticeIndex?'active':''}" aria-label="الإشعار ${i+1}" onclick="goNotice(${i})"></button>`).join('');
+    const slide=$('noticeSlide');
+    slide.addEventListener('touchstart',()=>{noticePaused=true;},{passive:true});
+    slide.addEventListener('touchend',()=>{setTimeout(()=>{noticePaused=false;},2500);},{passive:true});
+    slide.addEventListener('mouseenter',()=>{noticePaused=true;});
+    slide.addEventListener('mouseleave',()=>{noticePaused=false;});
+  }
+  renderNoticeAdminList();
+  startNoticeCarousel();
+}
+function startNoticeCarousel(){
+  stopNoticeCarousel();
+  if(visibleNotices().length<2)return;
+  noticeTimer=setInterval(()=>{
+    if(noticePaused||document.hidden)return;
+    noticeIndex=(noticeIndex+1)%visibleNotices().length;
+    renderNotices();
+  },5000);
+}
+function stopNoticeCarousel(){if(noticeTimer)clearInterval(noticeTimer);noticeTimer=null;}
+window.goNotice=i=>{noticeIndex=i;renderNotices();};
+$('noticePrevBtn').addEventListener('click',()=>{
+  const n=visibleNotices().length;if(n<2)return;
+  noticeIndex=(noticeIndex-1+n)%n;renderNotices();
+});
+$('noticeNextBtn').addEventListener('click',()=>{
+  const n=visibleNotices().length;if(n<2)return;
+  noticeIndex=(noticeIndex+1)%n;renderNotices();
+});
+function renderNoticeAdminList(){
+  if(!me||me.role!=='admin')return;
+  const box=$('noticeAdminList');
+  box.innerHTML=notices.length?'<h3>كل الإشعارات</h3>'+notices.map(n=>`
+    <div class="noticeAdminItem">
+      <b>${esc(n.title)}</b> ${n.visible?'<span class="badge">ظاهر</span>':'<span class="badge" style="background:#fdecea;color:#b3261e">مخفي</span>'}
+      <div>${esc(n.body)}</div>
+      <div class="muted">الترتيب ${n.sortOrder}${n.expiresAt?' — ينتهي '+new Date(n.expiresAt).toLocaleString('ar-EG'):''}</div>
+      <div class="row">
+        <button class="secondary" onclick="editNotice('${n.id}')">تعديل</button>
+        <button class="secondary" onclick="toggleNotice('${n.id}',${n.visible?'false':'true'},this)">${n.visible?'إخفاء':'إظهار'}</button>
+        <button class="secondary" style="color:#b3261e;border-color:#b3261e" onclick="deleteNotice('${n.id}',this)">مسح</button>
+      </div>
+    </div>`).join(''):'<p class="muted">لا توجد إشعارات بعد.</p>';
+}
+function resetNoticeForm(){
+  editingNoticeId=null;
+  $('noticeFormTitle').textContent='إضافة إشعار جديد';
+  $('noticeTitle').value='';$('noticeBody').value='';$('noticeExpiry').value='';$('noticeSort').value='0';
+  $('saveNoticeBtn').textContent='نشر الإشعار';
+  $('cancelNoticeEditBtn').classList.add('hidden');
+}
+window.editNotice=id=>{
+  const n=notices.find(x=>x.id===id);if(!n)return;
+  editingNoticeId=id;
+  $('noticeFormTitle').textContent='تعديل الإشعار';
+  $('noticeTitle').value=n.title;$('noticeBody').value=n.body;$('noticeSort').value=n.sortOrder;
+  if(n.expiresAt){
+    const d=new Date(n.expiresAt);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());
+    $('noticeExpiry').value=d.toISOString().slice(0,16);
+  }else $('noticeExpiry').value='';
+  $('saveNoticeBtn').textContent='حفظ تعديل الإشعار';
+  $('cancelNoticeEditBtn').classList.remove('hidden');
+  $('noticeTitle').focus();
+};
+$('cancelNoticeEditBtn').addEventListener('click',resetNoticeForm);
+$('saveNoticeBtn').addEventListener('click',async()=>{
+  const title=$('noticeTitle').value.trim(),body=$('noticeBody').value.trim();
+  if(!title||!body){showMsg('اكتب عنوان الإشعار ونصه الأول.',false);return;}
+  const expiry=$('noticeExpiry').value?new Date($('noticeExpiry').value).getTime():null;
+  if(expiry&&expiry<=Date.now()){showMsg('تاريخ انتهاء الإشعار لازم يكون في المستقبل.',false);return;}
+  const payload={title,body,expiresAt:expiry,sortOrder:Number($('noticeSort').value)||0};
+  const btn=$('saveNoticeBtn');btn.disabled=true;
+  try{
+    if(editingNoticeId)await api('/api/admin/notices/'+encodeURIComponent(editingNoticeId),{method:'POST',body:JSON.stringify(payload)});
+    else await api('/api/admin/notices',{method:'POST',body:JSON.stringify(payload)});
+    resetNoticeForm();await loadNotices();
+    showMsg('تم حفظ إشعار الإدارة وهيظهر لكل المستخدمين في الصفحة الرئيسية.');
+  }catch(e){showMsg('تعذر حفظ الإشعار. حاول مرة أخرى.',false);}
+  finally{btn.disabled=false;}
+});
+window.toggleNotice=async(id,visible,btn)=>{
+  btn.disabled=true;
+  try{await api('/api/admin/notices/'+encodeURIComponent(id),{method:'POST',body:JSON.stringify({visible})});
+    await loadNotices();showMsg(visible?'تم إظهار الإشعار لكل المستخدمين.':'تم إخفاء الإشعار عن المستخدمين.');}
+  catch(e){btn.disabled=false;showMsg('تعذر تغيير ظهور الإشعار.',false);}
+};
+window.deleteNotice=async(id,btn)=>{
+  if(!confirm('متأكد إنك عايز تمسح إشعار الإدارة ده نهائيًا؟'))return;
+  btn.disabled=true;
+  try{await api('/api/admin/notices/'+encodeURIComponent(id),{method:'DELETE'});
+    if(editingNoticeId===id)resetNoticeForm();
+    await loadNotices();showMsg('تم مسح الإشعار.');}
+  catch(e){btn.disabled=false;showMsg('تعذر مسح الإشعار.',false);}
+};
+
+// ---- Certificates page (all signed-in users) ----
+function renderCertStudentOptions(){
+  const sel=$('certStudent');if(!sel)return;
+  const prev=sel.value;
+  sel.innerHTML=students.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')||'<option value="">لا يوجد طلاب متاحون</option>';
+  if(students.some(s=>s.id===prev))sel.value=prev;
+}
+async function fetchAuthedBlob(path){
+  const r=await fetch(API+path,{headers:{authorization:'Bearer '+token}});
+  if(!r.ok)throw new Error('fetch failed '+r.status);
+  return r.blob();
+}
+async function loadCertificates(){
+  const d=await api('/api/certificates');
+  certificates=d.certificates||[];
+  renderCertificates();
+}
+function renderCertificates(){
+  certObjectUrls.forEach(u=>URL.revokeObjectURL(u));certObjectUrls=[];
+  const box=$('certificates');
+  if(!certificates.length){box.innerHTML='<p class="muted">لا توجد شهادات تقدير منشورة بعد.</p>';return;}
+  box.innerHTML='<div class="certGrid">'+certificates.map(c=>`
+    <article class="cert">
+      <img id="cert-img-${c.id}" alt="شهادة تقدير ${esc(c.studentName)}" onclick="zoomCertificate('${c.id}')">
+      <div class="certBody">
+        <b>${esc(c.studentName)}</b>
+        ${c.caption?`<div>${esc(c.caption)}</div>`:''}
+        <div class="muted">المدرس: ${esc(c.teacherName||c.publisherName)} — ${new Date(c.createdAt).toLocaleDateString('ar-EG')}</div>
+        ${c.visible?'':'<div class="warn">مخفية عن المستخدمين بقرار الإدارة</div>'}
+        <div class="row">
+          <button class="secondary" onclick="zoomCertificate('${c.id}')">تكبير الصورة</button>
+          <button class="gold" onclick="downloadCertificate('${c.id}',this)">تحميل الشهادة</button>
+          ${me.role==='admin'?`<button class="secondary" onclick="toggleCertificate('${c.id}',${c.visible?'false':'true'},this)">${c.visible?'إخفاء':'إظهار'}</button>`:''}
+          ${(me.role==='admin'||(me.role==='teacher'&&c.publisherId===me.personId))?`<button class="secondary" style="color:#b3261e;border-color:#b3261e" onclick="deleteCertificate('${c.id}',this)">مسح</button>`:''}
+        </div>
+      </div>
+    </article>`).join('')+'</div>';
+  certificates.forEach(async c=>{
+    try{
+      const blob=await fetchAuthedBlob('/api/certificates/'+encodeURIComponent(c.id)+'/image');
+      const url=URL.createObjectURL(blob);certObjectUrls.push(url);
+      const img=$('cert-img-'+c.id);if(img)img.src=url;
+    }catch(e){}
+  });
+}
+window.zoomCertificate=id=>{
+  const img=$('cert-img-'+id);
+  if(!img||!img.src){showMsg('الصورة لسه بتحمل، استنى ثانية واضغط تاني.',false);return;}
+  $('certOverlayImg').src=img.src;
+  $('certOverlay').classList.remove('hidden');
+};
+$('closeCertOverlay').addEventListener('click',()=>$('certOverlay').classList.add('hidden'));
+$('certOverlay').addEventListener('click',e=>{if(e.target===$('certOverlay'))$('certOverlay').classList.add('hidden');});
+
+function certificateFileName(c){
+  const ext=c.contentType==='image/png'?'png':c.contentType==='image/webp'?'webp':'jpg';
+  const clean=String(c.studentName||'طالب').replace(/[\\/:*?"<>|]/g,' ').replace(/\s+/g,' ').trim();
+  const date=new Date(c.createdAt).toISOString().slice(0,10);
+  return `شهادة تقدير - ${clean} - ${date}.${ext}`;
+}
+window.downloadCertificate=async(id,btn)=>{
+  const cert=certificates.find(c=>c.id===id);
+  if(!cert){showMsg('الشهادة مش موجودة دلوقتي، حدّث الصفحة وحاول تاني.',false);return;}
+  if(!cert.visible&&me.role!=='admin'){showMsg('الشهادة دي مخفية من الإدارة ومش متاحة للتحميل.',false);return;}
+  const fileName=certificateFileName(cert);
+  const oldText=btn.textContent;btn.disabled=true;btn.textContent='جارٍ التحميل…';
+  try{
+    const native=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.CertificateDownload;
+    if(native){
+      const saved=await native.saveCertificate({
+        url:API+'/api/certificates/'+encodeURIComponent(id)+'/image',
+        authorization:'Bearer '+token,
+        fileName,
+        mimeType:cert.contentType||'image/jpeg'
+      });
+      if(!saved||!saved.sizeBytes)throw new Error('empty saved file');
+      if(cert.sizeBytes&&Number(saved.sizeBytes)!==Number(cert.sizeBytes))throw new Error('saved size mismatch');
+      showMsg('اتحملت الشهادة بجودتها الأصلية في '+saved.location+' باسم «'+fileName+'».');
+    }else{
+      const blob=await fetchAuthedBlob('/api/certificates/'+encodeURIComponent(id)+'/image');
+      if(!blob.size)throw new Error('empty download');
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');a.href=url;a.download=fileName;
+      document.body.appendChild(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),4000);
+      showMsg('بدأ تحميل الشهادة بجودتها الأصلية باسم «'+fileName+'».');
+    }
+  }catch(e){
+    showMsg('تعذر تحميل الشهادة على الموبايل. تأكد من النت ومساحة التخزين وحاول مرة أخرى.',false);
+  }finally{btn.disabled=false;btn.textContent=oldText;}
+};
+window.toggleCertificate=async(id,visible,btn)=>{
+  btn.disabled=true;
+  try{await api('/api/certificates/'+encodeURIComponent(id)+'/visibility',{method:'POST',body:JSON.stringify({visible})});
+    await loadCertificates();showMsg(visible?'تم إظهار الشهادة لكل المستخدمين.':'تم إخفاء الشهادة عن المستخدمين.');}
+  catch(e){btn.disabled=false;showMsg('تعذر تغيير ظهور الشهادة.',false);}
+};
+window.deleteCertificate=async(id,btn)=>{
+  if(!confirm('متأكد إنك عايز تمسح شهادة التقدير دي نهائيًا؟'))return;
+  btn.disabled=true;
+  try{await api('/api/certificates/'+encodeURIComponent(id),{method:'DELETE'});
+    await loadCertificates();showMsg('تم مسح الشهادة.');}
+  catch(e){btn.disabled=false;showMsg('تعذر مسح الشهادة.',false);}
+};
+$('publishCertBtn').addEventListener('click',async()=>{
+  const file=$('certFile').files[0];
+  const studentId=$('certStudent').value;
+  if(!studentId){showMsg('اختر الطالب الأول.',false);return;}
+  if(!file){showMsg('اختر صورة الشهادة الأول.',false);return;}
+  if(!['image/jpeg','image/png','image/webp'].includes(file.type)){showMsg('صورة الشهادة لازم تكون JPG أو PNG أو WebP.',false);return;}
+  if(file.size>12*1024*1024){showMsg('صورة الشهادة أكبر من ١٢ ميجا، اختر نسخة أصغر مع الحفاظ على وضوح الكتابة.',false);return;}
+  const btn=$('publishCertBtn');btn.disabled=true;btn.textContent='جارٍ نشر الشهادة…';
+  try{
+    let width=0,height=0;
+    try{
+      const bmp=await createImageBitmap(file);width=bmp.width;height=bmp.height;if(bmp.close)bmp.close();
+    }catch(e){}
+    const init=await api('/api/certificates/init',{method:'POST',body:JSON.stringify({
+      studentId,caption:$('certCaption').value.trim(),contentType:file.type,sizeBytes:file.size,width,height})});
+    const r=await fetch(API+init.uploadPath,{method:'PUT',headers:{authorization:'Bearer '+token,'content-type':file.type},body:file});
+    let d={};try{d=await r.json();}catch(e){}
+    if(!r.ok||d.ok===false)throw new Error(d.error||'upload failed');
+    $('certFile').value='';$('certCaption').value='';
+    await loadCertificates();
+    showMsg('تم نشر شهادة التقدير وبقت ظاهرة لكل مستخدمي التطبيق.');
+  }catch(e){
+    showMsg(e.status===403?'المدرس ينشر شهادات لطلابه بس.':'تعذر نشر الشهادة. تأكد من الصورة وحاول مرة أخرى.',false);
+  }finally{btn.disabled=false;btn.textContent='نشر الشهادة';}
+});
+
+// ---- Internal group chat: teachers + administration, text + voice only ----
+function renderChatControls(){
+  if(!me||me.role!=='admin')return;
+  $('chatOpenToggle').checked=!!chatState.chatOpen;
+  const box=$('chatPermissions');
+  const list=chatState.teachers||[];
+  box.innerHTML=list.length?list.map(t=>`
+    <div class="permissionRow"><span>${esc(t.name)}</span>
+      <label><input type="checkbox" ${t.canSend?'checked':''} onchange="setChatPermission('${t.teacherId}',this.checked,this)">
+      مسموح له يبعت</label></div>`).join('')
+    :'<p class="muted">لا يوجد مدرسون بعد.</p>';
+}
+window.setChatPermission=async(teacherId,canSend,input)=>{
+  input.disabled=true;
+  try{
+    const d=await api('/api/admin/settings',{method:'POST',body:JSON.stringify({chatTeacherId:teacherId,chatCanSend:canSend})});
+    chatState.teachers=d.chatTeachers||chatState.teachers;chatState.chatOpen=!!d.chatOpen;
+    renderChatControls();await loadChat();
+    showMsg(canSend?'تم السماح للمدرس يبعت في الشات.':'تم حجب المدرس من الإرسال، وهيشوف الشات بس.');
+  }catch(e){input.checked=!canSend;showMsg('تعذر تغيير صلاحية المدرس في الشات.',false);}
+  finally{input.disabled=false;}
+};
+$('chatOpenToggle').addEventListener('change',async e=>{
+  const open=e.target.checked;e.target.disabled=true;
+  try{
+    const d=await api('/api/admin/settings',{method:'POST',body:JSON.stringify({chatOpen:open})});
+    chatState.chatOpen=!!d.chatOpen;chatState.teachers=d.chatTeachers||chatState.teachers;
+    renderChatControls();await loadChat();
+    showMsg(open?'تم فتح الشات للمدرسين.':'تم قفل الشات على المدرسين، والإدارة بس تقدر تبعت.');
+  }catch(err){e.target.checked=!open;showMsg('تعذر تغيير حالة الشات.',false);}
+  finally{e.target.disabled=false;}
+});
+async function loadChat(){
+  if(!me||me.role==='student')return;
+  const d=await api('/api/chat/messages');
+  chatMessages=d.messages||[];
+  chatState={chatOpen:!!d.chatOpen,canSend:!!d.canSend,blocked:!!d.blocked,teachers:d.teachers||chatState.teachers||[]};
+  const signature=JSON.stringify([chatMessages.map(m=>[m.id,m.kind,m.body]),chatState.chatOpen,chatState.canSend,chatState.blocked]);
+  if(signature!==chatSignature){chatSignature=signature;renderChat();}
+  renderChatControls();
+}
+function renderChat(){
+  const box=$('chatMessages');
+  const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<120;
+  box.innerHTML=chatMessages.length?chatMessages.map(m=>{
+    const mine=m.senderRole===me.role&&m.senderId===me.personId;
+    return `<div class="chatMsg ${mine?'mine':''}">
+      <div class="who">${esc(m.senderName)}${m.senderRole==='admin'?' — الإدارة':''}</div>
+      ${m.kind==='voice'
+        ?`<div><button class="secondary" onclick="playChatVoice(${m.id},this)">تشغيل الفويس (${fmtSeconds(m.durationSeconds)})</button><span></span></div>`
+        :`<div>${esc(m.body)}</div>`}
+      <div class="when">${new Date(m.createdAt).toLocaleString('ar-EG')}</div>
+      ${(me.role==='admin'||mine)?`<button class="secondary" style="color:#b3261e;border-color:#b3261e" onclick="deleteChatMessage(${m.id},this)">مسح</button>`:''}
+    </div>`;
+  }).join(''):'<p class="muted">لا توجد رسائل بعد. ابدأ أول رسالة.</p>';
+  if(nearBottom)box.scrollTop=box.scrollHeight;
+  const state=$('chatState');
+  if(me.role==='teacher'&&chatState.blocked){
+    state.textContent='الإدارة حاجباك من الإرسال في الشات، تقدر تشوف الرسائل بس لحد ما تسمح لك تاني.';
+    state.classList.remove('hidden');
+  }else if(me.role==='teacher'&&!chatState.chatOpen){
+    state.textContent='الشات مقفول من الإدارة دلوقتي، تقدر تشوف الرسائل بس.';
+    state.classList.remove('hidden');
+  }else state.classList.add('hidden');
+  const canSend=me.role==='admin'||chatState.canSend;
+  $('chatText').disabled=!canSend;
+  $('sendChatBtn').disabled=!canSend;
+  $('voiceChatBtn').disabled=!canSend&&!chatRecorder;
+}
+window.playChatVoice=async(id,btn)=>{
+  btn.disabled=true;
+  try{
+    const blob=await fetchAuthedBlob('/api/chat/messages/'+id+'/voice');
+    const url=URL.createObjectURL(blob);
+    const holder=btn.parentElement.querySelector('span');
+    holder.innerHTML=`<audio controls autoplay src="${url}"></audio>`;
+  }catch(e){showMsg('تعذر تشغيل الفويس.',false);}
+  finally{btn.disabled=false;}
+};
+window.deleteChatMessage=async(id,btn)=>{
+  if(!confirm('متأكد إنك عايز تمسح الرسالة دي؟'))return;
+  btn.disabled=true;
+  try{await api('/api/chat/messages/'+id,{method:'DELETE'});chatSignature='';await loadChat();showMsg('تم مسح الرسالة.');}
+  catch(e){btn.disabled=false;showMsg('تعذر مسح الرسالة.',false);}
+};
+$('sendChatBtn').addEventListener('click',async()=>{
+  const text=$('chatText').value.trim();
+  if(!text){showMsg('اكتب الرسالة الأول.',false);return;}
+  const btn=$('sendChatBtn');btn.disabled=true;
+  try{
+    await api('/api/chat/messages',{method:'POST',body:JSON.stringify({body:text})});
+    $('chatText').value='';chatSignature='';await loadChat();
+  }catch(e){
+    showMsg(e.data&&e.data.code==='chat_blocked'?'الإدارة حاجباك من الإرسال في الشات.':
+      e.data&&e.data.code==='chat_closed'?'الشات مقفول من الإدارة دلوقتي.':'تعذر إرسال الرسالة.',false);
+    loadChat().catch(()=>{});
+  }finally{btn.disabled=!(me.role==='admin'||chatState.canSend);}
+});
+let chatRecorder=null,chatVoiceChunks=[],chatVoiceStream=null,chatVoiceStartedAt=0,chatVoiceCancelled=false;
+function stopChatVoiceStream(){
+  if(chatVoiceStream)chatVoiceStream.getTracks().forEach(t=>t.stop());
+  chatVoiceStream=null;
+}
+$('voiceChatBtn').addEventListener('click',async()=>{
+  if(chatRecorder&&chatRecorder.state==='recording'){chatRecorder.stop();return;}
+  try{
+    chatVoiceStream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const candidates=['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'];
+    const mime=candidates.find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'';
+    chatRecorder=new MediaRecorder(chatVoiceStream,mime?{mimeType:mime,audioBitsPerSecond:48000}:undefined);
+    chatVoiceChunks=[];chatVoiceCancelled=false;
+    chatRecorder.ondataavailable=e=>{if(e.data.size)chatVoiceChunks.push(e.data);};
+    chatRecorder.onstop=async()=>{
+      const durationSeconds=Math.max(1,Math.round((Date.now()-chatVoiceStartedAt)/1000));
+      const blob=new Blob(chatVoiceChunks,{type:chatRecorder.mimeType||'audio/webm'});
+      const wasCancelled=chatVoiceCancelled;
+      chatRecorder=null;stopChatVoiceStream();
+      $('voiceChatBtn').textContent='تسجيل فويس';
+      $('cancelVoiceBtn').classList.add('hidden');
+      if(wasCancelled){$('voiceState').textContent='تم إلغاء الفويس.';renderChat();return;}
+      if(!blob.size){$('voiceState').textContent='';showMsg('الفويس طلع فاضي، حاول مرة أخرى.',false);return;}
+      $('voiceState').textContent='جارٍ إرسال الفويس…';
+      try{
+        const contentType=(blob.type||'audio/webm').split(';')[0];
+        const init=await api('/api/chat/voice/init',{method:'POST',body:JSON.stringify({contentType,durationSeconds,sizeBytes:blob.size})});
+        const r=await fetch(API+init.uploadPath,{method:'PUT',headers:{authorization:'Bearer '+token,'content-type':contentType},body:blob});
+        let d={};try{d=await r.json();}catch(e){}
+        if(!r.ok||d.ok===false){const err=new Error(d.error||'upload failed');err.data=d;throw err;}
+        $('voiceState').textContent='';chatSignature='';await loadChat();
+        showMsg('تم إرسال الفويس في الشات.');
+      }catch(e){
+        $('voiceState').textContent='';
+        showMsg(e.data&&e.data.code==='chat_blocked'?'الإدارة حاجباك من إرسال الفويس في الشات.':
+          e.data&&e.data.code==='chat_closed'?'الشات مقفول من الإدارة دلوقتي.':'تعذر إرسال الفويس.',false);
+        loadChat().catch(()=>{});
+      }
+    };
+    chatVoiceStartedAt=Date.now();
+    chatRecorder.start(500);
+    $('voiceChatBtn').textContent='إيقاف وإرسال الفويس';
+    $('cancelVoiceBtn').classList.remove('hidden');
+    $('voiceState').textContent='بيسجل دلوقتي… اضغط إيقاف وإرسال لما تخلص.';
+  }catch(e){
+    stopChatVoiceStream();chatRecorder=null;
+    showMsg('تعذر فتح الميكروفون. تأكد من إذن الميكروفون للتطبيق.',false);
+  }
+});
+$('cancelVoiceBtn').addEventListener('click',()=>{
+  if(chatRecorder&&chatRecorder.state==='recording'){chatVoiceCancelled=true;chatRecorder.stop();}
+});
+function startChatPolling(){
+  stopChatPolling();
+  if(!me||me.role==='student')return;
+  chatTimer=setInterval(()=>{if(token&&me&&me.role!=='student')loadChat().catch(()=>{});},5000);
+}
+function stopChatPolling(){if(chatTimer)clearInterval(chatTimer);chatTimer=null;}
+
 // ---- Calls: full call screen like any calling app (ring both sides,
 // speaker, mute, video on/off, camera switch, timer, clean screen) ----
 let peerName='', callMode='voice', facingMode='user', videoOn=false, peerVideoOn=false;
