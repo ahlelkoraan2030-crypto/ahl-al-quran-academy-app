@@ -123,6 +123,11 @@ async function ensureFeatureTables(env){
     visible INTEGER NOT NULL DEFAULT 1, starts_at INTEGER, expires_at INTEGER,
     sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`).run();
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_admin_notices_order ON admin_notices(visible,sort_order,created_at)').run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS student_complaints (
+    id TEXT PRIMARY KEY, student_id TEXT NOT NULL, student_name TEXT NOT NULL,
+    teacher_id TEXT, teacher_name TEXT, body TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'new', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`).run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_student_complaints_created ON student_complaints(created_at)').run();
 }
 async function chatOpenEnabled(env){
   await ensureFeatureTables(env);
@@ -151,7 +156,11 @@ function certificateView(r){
 }
 function chatMessageView(r){
   return {id:r.id,senderRole:r.sender_role,senderId:r.sender_id,senderName:r.sender_name,kind:r.kind,
-    body:r.body||'',durationSeconds:r.duration_seconds,sizeBytes:r.size_bytes,createdAt:r.created_at};
+    body:r.body||'',contentType:r.content_type||'',durationSeconds:r.duration_seconds,sizeBytes:r.size_bytes,createdAt:r.created_at};
+}
+function complaintView(r){
+  return {id:r.id,studentId:r.student_id,studentName:r.student_name,teacherId:r.teacher_id,
+    teacherName:r.teacher_name||'',body:r.body,status:r.status,createdAt:r.created_at,updatedAt:r.updated_at};
 }
 function imageExtension(contentType){
   return contentType==='image/png'?'png':contentType==='image/webp'?'webp':'jpg';
@@ -227,7 +236,7 @@ export default {
           if(m) return json({ok:true,latestVersion:Number(m[1]),apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-'+m[1]+'/app-debug.apk'});
         }catch(e){}
         // Fallback if GitHub is unreachable from the Worker.
-        return json({ok:true,latestVersion:12,apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-12/app-debug.apk'});
+        return json({ok:true,latestVersion:13,apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-13/app-debug.apk'});
       }
       if(path==='/api/verifyPin' && req.method==='POST'){
         const {role,personId,name,phone,pin:rawPin} = await body(req);
@@ -302,14 +311,14 @@ export default {
         const s=await getStudent(env,user.personId);
         if(!s) return err('Student not found',404);
         const t=await env.DB.prepare('SELECT id,name,phone FROM teachers WHERE id=?').bind(s.teacher_id).first();
-        return json({ok:true,teacher:t?{id:t.id,name:t.name,phoneLast2:phoneLast2(t.phone),hasPhone:!!t.phone}:null});
+        const showPhone=await showPhoneEnabled(env); return json({ok:true,teacher:t?{id:t.id,name:t.name,...(showPhone?{phone:t.phone||null}:{}),phoneLast2:phoneLast2(t.phone),hasPhone:!!t.phone}:null});
       }
       if(path==='/api/my-students' && req.method==='GET'){
         let rows;
         if(user.role==='admin') rows=(await env.DB.prepare('SELECT * FROM students ORDER BY name').all()).results;
         else if(user.role==='teacher') rows=(await env.DB.prepare('SELECT * FROM students WHERE teacher_id=? ORDER BY name').bind(user.personId).all()).results;
         else { const s=await getStudent(env,user.personId); rows=s?[s]:[]; }
-        const full=user.role==='admin'; return json({ok:true,students:rows.map(r=>studentView(r,full))});
+        const full=user.role==='admin'||(user.role==='teacher'&&await showPhoneEnabled(env)); return json({ok:true,students:rows.map(r=>studentView(r,full))});
       }
       if(path==='/api/my-calls' && req.method==='GET'){
         if(user.role!=='teacher'&&user.role!=='student') return err('Teacher or student only',403);
@@ -462,6 +471,11 @@ export default {
         }
         await env.DB.prepare('DELETE FROM chat_messages WHERE sender_role=? AND sender_id=?').bind(role,personId).run();
         if(role==='teacher') await env.DB.prepare('DELETE FROM chat_teacher_permissions WHERE teacher_id=?').bind(personId).run();
+        try{
+          await ensureFeatureTables(env);
+          if(role==='student') await env.DB.prepare('DELETE FROM student_complaints WHERE student_id=?').bind(personId).run();
+          if(role==='teacher') await env.DB.prepare('UPDATE student_complaints SET teacher_id=NULL WHERE teacher_id=?').bind(personId).run();
+        }catch(e){}
         await env.DB.prepare(`DELETE FROM recordings WHERE ${col}=?`).bind(personId).run();
         await env.DB.prepare(`DELETE FROM signals WHERE call_id IN (SELECT id FROM calls WHERE ${col}=?)`).bind(personId).run();
         await env.DB.prepare(`DELETE FROM calls WHERE ${col}=?`).bind(personId).run();
@@ -700,8 +714,56 @@ export default {
         return json({ok:true,deleted:cert.id});
       }
 
+      // ---- Student complaints: a student sends only their own complaint;
+      // only administration reads them (with the student's teacher name).
+      // Teachers have no access to complaints at all.
+      if(path==='/api/complaints' && req.method==='POST'){
+        if(user.role!=='student') return err('Students only',403);
+        await ensureFeatureTables(env);
+        const d=await body(req);
+        const text=String(d.body||'').trim();
+        if(!text) return err('Complaint is required');
+        if(text.length>2000) return err('Complaint is too long',400);
+        const student=await env.DB.prepare('SELECT * FROM students WHERE id=?').bind(user.personId).first();
+        if(!student) return err('Student not found',404);
+        const teacher=student.teacher_id
+          ? await env.DB.prepare('SELECT id,name FROM teachers WHERE id=?').bind(student.teacher_id).first() : null;
+        const id=crypto.randomUUID(), now=Date.now();
+        await env.DB.prepare(`INSERT INTO student_complaints
+          (id,student_id,student_name,teacher_id,teacher_name,body,status,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,'new',?,?)`)
+          .bind(id,student.id,student.name,teacher?teacher.id:null,teacher?teacher.name:null,text,now,now).run();
+        const row=await env.DB.prepare('SELECT * FROM student_complaints WHERE id=?').bind(id).first();
+        return json({ok:true,complaint:complaintView(row)});
+      }
+      if(path==='/api/admin/complaints' && req.method==='GET'){
+        if(user.role!=='admin') return err('Administration only',403);
+        await ensureFeatureTables(env);
+        const rows=(await env.DB.prepare('SELECT * FROM student_complaints ORDER BY created_at DESC LIMIT 200').all()).results;
+        return json({ok:true,complaints:rows.map(complaintView)});
+      }
+      const complaintMatch=path.match(/^\/api\/admin\/complaints\/([^/]+)$/);
+      if(complaintMatch && req.method==='POST'){
+        if(user.role!=='admin') return err('Administration only',403);
+        await ensureFeatureTables(env);
+        const d=await body(req);
+        const status=d.status==='done'?'done':'new';
+        const r=await env.DB.prepare('UPDATE student_complaints SET status=?,updated_at=? WHERE id=?')
+          .bind(status,Date.now(),decodeURIComponent(complaintMatch[1])).run();
+        if(!r.meta.changes) return err('Complaint not found',404);
+        const row=await env.DB.prepare('SELECT * FROM student_complaints WHERE id=?').bind(decodeURIComponent(complaintMatch[1])).first();
+        return json({ok:true,complaint:complaintView(row)});
+      }
+      if(complaintMatch && req.method==='DELETE'){
+        if(user.role!=='admin') return err('Administration only',403);
+        await ensureFeatureTables(env);
+        const r=await env.DB.prepare('DELETE FROM student_complaints WHERE id=?').bind(decodeURIComponent(complaintMatch[1])).run();
+        if(!r.meta.changes) return err('Complaint not found',404);
+        return json({ok:true,deleted:decodeURIComponent(complaintMatch[1])});
+      }
+
       // ---- One internal group chat for teachers + administration only.
-      // Text and voice notes only; students have no API access at all.
+      // Text, emoji, voice notes and images; students have no API access.
       async function requireChatAccess(){
         if(user.role!=='admin'&&user.role!=='teacher') return err('Teachers and administration only',403);
         await ensureFeatureTables(env);
@@ -777,6 +839,47 @@ export default {
         if(!upstream.ok) return err('Voice fetch failed',502);
         return new Response(upstream.body,{headers:{'content-type':msg.content_type||'audio/webm','cache-control':'private, max-age=300','access-control-allow-origin':'*'}});
       }
+      if(path==='/api/chat/image/init' && req.method==='POST'){
+        const denied=await requireChatSend(); if(denied) return denied;
+        const d=await body(req);
+        const contentType=String(d.contentType||'').split(';')[0].toLowerCase();
+        if(!['image/jpeg','image/png','image/webp'].includes(contentType)) return err('Chat image must be JPG, PNG or WebP',400);
+        const sizeBytes=Math.round(Number(d.sizeBytes)||0);
+        if(sizeBytes<=0||sizeBytes>8*1024*1024) return err('Chat image must be between 1 byte and 8 MB',400);
+        const caption=String(d.body||'').trim().slice(0,2000);
+        const key=`chat-images/${user.role}-${user.personId}/${crypto.randomUUID()}.${imageExtension(contentType)}`;
+        const r=await env.DB.prepare(`INSERT INTO chat_messages
+          (sender_role,sender_id,sender_name,kind,body,b2_key,content_type,size_bytes,status,created_at)
+          VALUES(?,?,?,?,?,?,?,?, 'pending',?)`)
+          .bind(user.role,user.personId,user.name,'image',caption||null,key,contentType,sizeBytes,Date.now()).run();
+        return json({ok:true,messageId:r.meta.last_row_id,uploadPath:`/api/chat/messages/${r.meta.last_row_id}/image-upload`});
+      }
+      const chatImageUploadMatch=path.match(/^\/api\/chat\/messages\/(\d+)\/image-upload$/);
+      if(chatImageUploadMatch && req.method==='PUT'){
+        const denied=await requireChatSend(); if(denied) return denied;
+        const msg=await env.DB.prepare('SELECT * FROM chat_messages WHERE id=?').bind(Number(chatImageUploadMatch[1])).first();
+        if(!msg||msg.kind!=='image') return err('Chat image not found',404);
+        if(!(msg.sender_role===user.role&&msg.sender_id===user.personId)) return err('Image sender only',403);
+        if(!b2Configured(env)) return err('B2 is not configured',503,{code:'b2_not_configured'});
+        const uploadBody=await req.arrayBuffer();
+        if(!uploadBody.byteLength||uploadBody.byteLength>8*1024*1024) return err('Chat image must be between 1 byte and 8 MB',400);
+        if(!validImageBytes(new Uint8Array(uploadBody),msg.content_type)) return err('Uploaded file is not a valid chat image',400);
+        const upstream=await b2Fetch(env,'PUT',msg.b2_key,uploadBody,msg.content_type);
+        if(!upstream.ok) return err('Chat image upload failed',502,{upstreamStatus:upstream.status});
+        await env.DB.prepare("UPDATE chat_messages SET status='stored',size_bytes=? WHERE id=?").bind(uploadBody.byteLength,msg.id).run();
+        const stored=await env.DB.prepare('SELECT * FROM chat_messages WHERE id=?').bind(msg.id).first();
+        return json({ok:true,message:chatMessageView(stored)});
+      }
+      const chatImageMatch=path.match(/^\/api\/chat\/messages\/(\d+)\/image$/);
+      if(chatImageMatch && req.method==='GET'){
+        const denied=await requireChatAccess(); if(denied) return denied;
+        const msg=await env.DB.prepare('SELECT * FROM chat_messages WHERE id=?').bind(Number(chatImageMatch[1])).first();
+        if(!msg||msg.kind!=='image'||msg.status!=='stored'||!msg.b2_key) return err('Chat image not found',404);
+        if(!b2Configured(env)) return err('B2 is not configured',503,{code:'b2_not_configured'});
+        const upstream=await b2Fetch(env,'GET',msg.b2_key);
+        if(!upstream.ok) return err('Chat image fetch failed',502);
+        return new Response(upstream.body,{headers:{'content-type':msg.content_type||'image/jpeg','cache-control':'private, max-age=300','access-control-allow-origin':'*'}});
+      }
       const chatDeleteMatch=path.match(/^\/api\/chat\/messages\/(\d+)$/);
       if(chatDeleteMatch && req.method==='DELETE'){
         const denied=await requireChatAccess(); if(denied) return denied;
@@ -785,7 +888,7 @@ export default {
         if(!(user.role==='admin'||(msg.sender_role===user.role&&msg.sender_id===user.personId))) return err('Message sender or administration only',403);
         if(msg.b2_key&&b2Configured(env)){
           const upstream=await b2Fetch(env,'DELETE',msg.b2_key);
-          if(!upstream.ok&&upstream.status!==404) return err('Voice delete failed',502);
+          if(!upstream.ok&&upstream.status!==404) return err('Chat file delete failed',502);
         }
         await env.DB.prepare('DELETE FROM chat_messages WHERE id=?').bind(msg.id).run();
         return json({ok:true,deleted:msg.id});

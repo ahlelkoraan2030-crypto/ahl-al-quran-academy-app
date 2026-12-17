@@ -20,3 +20,5 @@ CREATE INDEX IF NOT EXISTS idx_chat_messages_created ON chat_messages(id);
 CREATE TABLE IF NOT EXISTS chat_teacher_permissions (teacher_id TEXT PRIMARY KEY, can_send INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS admin_notices (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, visible INTEGER NOT NULL DEFAULT 1, starts_at INTEGER, expires_at INTEGER, sort_order INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_admin_notices_order ON admin_notices(visible,sort_order,created_at);
+CREATE TABLE IF NOT EXISTS student_complaints (id TEXT PRIMARY KEY, student_id TEXT NOT NULL, student_name TEXT NOT NULL, teacher_id TEXT, teacher_name TEXT, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_student_complaints_created ON student_complaints(created_at);
