@@ -236,7 +236,7 @@ export default {
           if(m) return json({ok:true,latestVersion:Number(m[1]),apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-'+m[1]+'/app-debug.apk'});
         }catch(e){}
         // Fallback if GitHub is unreachable from the Worker.
-        return json({ok:true,latestVersion:13,apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-13/app-debug.apk'});
+        return json({ok:true,latestVersion:14,apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-14/app-debug.apk'});
       }
       if(path==='/api/verifyPin' && req.method==='POST'){
         const {role,personId,name,phone,pin:rawPin} = await body(req);
@@ -311,14 +311,19 @@ export default {
         const s=await getStudent(env,user.personId);
         if(!s) return err('Student not found',404);
         const t=await env.DB.prepare('SELECT id,name,phone FROM teachers WHERE id=?').bind(s.teacher_id).first();
-        const showPhone=await showPhoneEnabled(env); return json({ok:true,teacher:t?{id:t.id,name:t.name,...(showPhone?{phone:t.phone||null}:{}),phoneLast2:phoneLast2(t.phone),hasPhone:!!t.phone}:null});
+        // Numbers stay with the administration: a student only ever gets
+        // the teacher's name + last two digits, whatever the admin
+        // show-numbers toggle says (it only affects admin lists).
+        return json({ok:true,teacher:t?{id:t.id,name:t.name,phoneLast2:phoneLast2(t.phone),hasPhone:!!t.phone}:null});
       }
       if(path==='/api/my-students' && req.method==='GET'){
         let rows;
         if(user.role==='admin') rows=(await env.DB.prepare('SELECT * FROM students ORDER BY name').all()).results;
         else if(user.role==='teacher') rows=(await env.DB.prepare('SELECT * FROM students WHERE teacher_id=? ORDER BY name').bind(user.personId).all()).results;
         else { const s=await getStudent(env,user.personId); rows=s?[s]:[]; }
-        const full=user.role==='admin'||(user.role==='teacher'&&await showPhoneEnabled(env)); return json({ok:true,students:rows.map(r=>studentView(r,full))});
+        // Full numbers only in administration responses; teacher/student
+        // views carry phoneLast2/hasPhone regardless of the toggle.
+        return json({ok:true,students:rows.map(r=>studentView(r,user.role==='admin'))});
       }
       if(path==='/api/my-calls' && req.method==='GET'){
         if(user.role!=='teacher'&&user.role!=='student') return err('Teacher or student only',403);
