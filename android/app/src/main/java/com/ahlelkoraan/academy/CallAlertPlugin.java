@@ -83,7 +83,7 @@ public class CallAlertPlugin extends Plugin {
     }
 
     @com.getcapacitor.annotation.ActivityCallback
-    private void ringtonePicked(PluginCall call, androidx.activity.result.ActivityResult result) {
+    public void ringtonePicked(PluginCall call, androidx.activity.result.ActivityResult result) {
         if (call == null) return;
         JSObject ret = new JSObject();
         try {
