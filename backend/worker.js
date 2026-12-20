@@ -128,6 +128,13 @@ async function ensureFeatureTables(env){
     teacher_id TEXT, teacher_name TEXT, body TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'new', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`).run();
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_student_complaints_created ON student_complaints(created_at)').run();
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS direct_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, teacher_id TEXT NOT NULL, student_id TEXT NOT NULL,
+    sender_role TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL,
+    kind TEXT NOT NULL, body TEXT, b2_key TEXT, content_type TEXT,
+    duration_seconds INTEGER NOT NULL DEFAULT 0, size_bytes INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'stored', read_at INTEGER, created_at INTEGER NOT NULL)`).run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_direct_pair ON direct_messages(teacher_id,student_id,id)').run();
 }
 async function chatOpenEnabled(env){
   await ensureFeatureTables(env);
@@ -202,23 +209,51 @@ async function fcmAccessToken(env){
 async function sendCallPush(env,role,personId,call,callerName){
   if(!env.FCM_PROJECT_ID||!env.FCM_SERVICE_ACCOUNT_JSON) return;
   try{
-    const rows=(await env.DB.prepare('SELECT token FROM device_tokens WHERE role=? AND person_id=?').bind(role,personId).all()).results;
+    const rows=(await env.DB.prepare('SELECT token FROM device_tokens WHERE role=? AND person_id=? ORDER BY updated_at DESC LIMIT 4').bind(role,personId).all()).results;
     if(!rows.length) return;
     const access=await fcmAccessToken(env);
-    for(const row of rows){
-      await fetch(`https://fcm.googleapis.com/v1/projects/${env.FCM_PROJECT_ID}/messages:send`,{
-        method:'POST',headers:{authorization:`Bearer ${access}`,'content-type':'application/json'},
-        body:JSON.stringify({message:{token:row.token,
-          notification:{title:'مكالمة واردة — أكاديمية أهل القرآن',body:`${callerName||'مكالمة'} يتصل بك الآن`},
-          data:{type:'incoming_call',callId:call.id,mode:call.mode},
-          android:{priority:'high',notification:{channel_id:'incoming_calls',sound:'default'}}}})
-      }).catch(()=>{});
-    }
+    await Promise.all(rows.map(async row=>{
+      try{
+        const r=await fetch(`https://fcm.googleapis.com/v1/projects/${env.FCM_PROJECT_ID}/messages:send`,{
+          method:'POST',headers:{authorization:`Bearer ${access}`,'content-type':'application/json'},
+          // Data-only + high priority wakes the app's own messaging
+          // service even when closed, so it can ring full-screen like
+          // WhatsApp. A notification payload would only sit in the tray.
+          body:JSON.stringify({message:{token:row.token,
+            data:{type:'incoming_call',callId:String(call.id),mode:String(call.mode||'voice'),
+              callerName:String(callerName||'مكالمة'),sentAt:String(Date.now())},
+            android:{priority:'high',ttl:'60s',collapse_key:'call-'+call.id}}})});
+        if(!r.ok){
+          const text=await r.text().catch(()=>'');
+          // Drop dead tokens so ringing never wastes time on them.
+          if(text.includes('UNREGISTERED')||text.includes('INVALID_ARGUMENT')){
+            await env.DB.prepare('DELETE FROM device_tokens WHERE token=?').bind(row.token).run().catch(()=>{});
+          }
+        }
+      }catch(e){}
+    }));
   }catch(e){/* push is best-effort; in-app ringing still works */}
 }
 
+// New direct-message notification (data-only; the app shows it and it
+// never interferes with incoming-call ringing).
+async function sendMessagePush(env,role,personId,senderName,preview){
+  if(!env.FCM_PROJECT_ID||!env.FCM_SERVICE_ACCOUNT_JSON) return;
+  try{
+    const rows=(await env.DB.prepare('SELECT token FROM device_tokens WHERE role=? AND person_id=? ORDER BY updated_at DESC LIMIT 4').bind(role,personId).all()).results;
+    if(!rows.length) return;
+    const access=await fcmAccessToken(env);
+    await Promise.all(rows.map(row=>fetch(`https://fcm.googleapis.com/v1/projects/${env.FCM_PROJECT_ID}/messages:send`,{
+      method:'POST',headers:{authorization:`Bearer ${access}`,'content-type':'application/json'},
+      body:JSON.stringify({message:{token:row.token,
+        data:{type:'direct_message',senderName:String(senderName||'رسالة جديدة'),
+          preview:String(preview||'').slice(0,120),sentAt:String(Date.now())},
+        android:{priority:'high',ttl:'3600s',collapse_key:'direct-'+role+'-'+personId}}})}).catch(()=>{})));
+  }catch(e){}
+}
+
 export default {
-  async fetch(req, env){
+  async fetch(req, env, ctx){
     const url = new URL(req.url); const path = url.pathname;
     if(req.method==='OPTIONS') return json({ok:true});
     try{
@@ -236,7 +271,7 @@ export default {
           if(m) return json({ok:true,latestVersion:Number(m[1]),apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-'+m[1]+'/app-debug.apk'});
         }catch(e){}
         // Fallback if GitHub is unreachable from the Worker.
-        return json({ok:true,latestVersion:14,apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-14/app-debug.apk'});
+        return json({ok:true,latestVersion:15,apkUrl:'https://github.com/ahlelkoraan2030-crypto/ahl-al-quran-academy-app/releases/download/debug-15/app-debug.apk'});
       }
       if(path==='/api/verifyPin' && req.method==='POST'){
         const {role,personId,name,phone,pin:rawPin} = await body(req);
@@ -538,8 +573,11 @@ export default {
         const teacherRow=await env.DB.prepare('SELECT name FROM teachers WHERE id=?').bind(s.teacher_id).first();
         const callObj={id,teacherId:s.teacher_id,studentId:s.id,mode:mode==='video'?'video':'voice',status:'ringing',peerName:user.role==='teacher'?s.name:(teacherRow?teacherRow.name:null)};
         // Ring the other party's phone even if the app is closed (when FCM is configured).
-        if(user.role==='teacher') await sendCallPush(env,'student',s.id,callObj,user.name);
-        else await sendCallPush(env,'teacher',s.teacher_id,callObj,user.name);
+        // Ring in the background: the caller must not wait on FCM.
+        const pushPromise=user.role==='teacher'
+          ? sendCallPush(env,'student',s.id,callObj,user.name)
+          : sendCallPush(env,'teacher',s.teacher_id,callObj,user.name);
+        if(ctx&&ctx.waitUntil) ctx.waitUntil(pushPromise); else await pushPromise;
         return json({ok:true,call:callObj});
       }
       const callMatch=path.match(/^\/api\/calls\/([^/]+)(?:\/(signal|signals|end))?$/);
@@ -765,6 +803,173 @@ export default {
         const r=await env.DB.prepare('DELETE FROM student_complaints WHERE id=?').bind(decodeURIComponent(complaintMatch[1])).run();
         if(!r.meta.changes) return err('Complaint not found',404);
         return json({ok:true,deleted:decodeURIComponent(complaintMatch[1])});
+      }
+
+
+      // ---- Private 1-to-1 chat: each student with their own teacher only,
+      // like WhatsApp. Admin can oversee/delete, never joins as a party.
+      async function resolveDirect(studentId){
+        await ensureFeatureTables(env);
+        let student=null;
+        if(user.role==='student') student=await getStudent(env,user.personId);
+        else if(studentId) student=await getStudent(env,studentId);
+        if(!student) return {error:err('Student not found',404)};
+        if(user.role==='teacher'&&student.teacher_id!==user.personId)
+          return {error:err('Only your own students',403)};
+        if(user.role!=='admin'&&user.role!=='teacher'&&user.role!=='student')
+          return {error:err('Not allowed',403)};
+        const teacher=await env.DB.prepare('SELECT id,name FROM teachers WHERE id=?').bind(student.teacher_id).first();
+        return {student,teacher};
+      }
+      function directView(m){
+        return {id:m.id,kind:m.kind,body:m.body,senderRole:m.sender_role,senderId:m.sender_id,
+          senderName:m.sender_name,durationSeconds:m.duration_seconds,sizeBytes:m.size_bytes,
+          readAt:m.read_at,createdAt:m.created_at};
+      }
+      function notifyDirect(student,preview){
+        const promise=user.role==='teacher'
+          ? sendMessagePush(env,'student',student.id,user.name,preview)
+          : sendMessagePush(env,'teacher',student.teacher_id,user.name,preview);
+        if(ctx&&ctx.waitUntil) ctx.waitUntil(promise);
+      }
+      if(path==='/api/direct/conversations' && req.method==='GET'){
+        await ensureFeatureTables(env);
+        let pairs=[];
+        if(user.role==='teacher'){
+          pairs=(await env.DB.prepare('SELECT s.id AS student_id,s.name AS student_name,s.teacher_id,t.name AS teacher_name FROM students s JOIN teachers t ON t.id=s.teacher_id WHERE s.teacher_id=? ORDER BY s.name').bind(user.personId).all()).results;
+        }else if(user.role==='student'){
+          pairs=(await env.DB.prepare('SELECT s.id AS student_id,s.name AS student_name,s.teacher_id,t.name AS teacher_name FROM students s JOIN teachers t ON t.id=s.teacher_id WHERE s.id=?').bind(user.personId).all()).results;
+        }else if(user.role==='admin'){
+          pairs=(await env.DB.prepare('SELECT s.id AS student_id,s.name AS student_name,s.teacher_id,t.name AS teacher_name FROM students s JOIN teachers t ON t.id=s.teacher_id ORDER BY t.name,s.name').all()).results;
+        }else return err('Not allowed',403);
+        const conversations=[];
+        for(const pair of pairs){
+          const last=await env.DB.prepare(`SELECT * FROM direct_messages WHERE teacher_id=? AND student_id=? AND status='stored' ORDER BY id DESC LIMIT 1`).bind(pair.teacher_id,pair.student_id).first();
+          const unreadRow=await env.DB.prepare(`SELECT COUNT(*) AS n FROM direct_messages WHERE teacher_id=? AND student_id=? AND status='stored' AND read_at IS NULL AND sender_role<>?`).bind(pair.teacher_id,pair.student_id,user.role).first();
+          conversations.push({studentId:pair.student_id,studentName:pair.student_name,
+            teacherId:pair.teacher_id,teacherName:pair.teacher_name,
+            peerName:user.role==='student'?pair.teacher_name:pair.student_name,
+            lastMessage:last?directView(last):null,unread:user.role==='admin'?0:(unreadRow?unreadRow.n:0)});
+        }
+        conversations.sort((a,b)=>((b.lastMessage?b.lastMessage.createdAt:0)-(a.lastMessage?a.lastMessage.createdAt:0)));
+        return json({ok:true,conversations});
+      }
+      if(path==='/api/direct/messages' && req.method==='GET'){
+        const {student,teacher,error}=await resolveDirect(url.searchParams.get('studentId'));
+        if(error) return error;
+        const after=Math.max(0,Number(url.searchParams.get('after'))||0);
+        const rows=(await env.DB.prepare(`SELECT * FROM direct_messages WHERE teacher_id=? AND student_id=? AND status='stored' AND id>? ORDER BY id ASC LIMIT 300`).bind(student.teacher_id,student.id,after).all()).results;
+        if(user.role!=='admin'){
+          await env.DB.prepare(`UPDATE direct_messages SET read_at=? WHERE teacher_id=? AND student_id=? AND read_at IS NULL AND sender_role<>?`).bind(Date.now(),student.teacher_id,student.id,user.role).run();
+        }
+        return json({ok:true,messages:rows.map(directView),
+          peerName:user.role==='student'?(teacher?teacher.name:'المدرس'):student.name,
+          studentId:student.id,studentName:student.name,teacherName:teacher?teacher.name:null});
+      }
+      if(path==='/api/direct/messages' && req.method==='POST'){
+        if(user.role==='admin') return err('Administration oversees only',403);
+        const d=await body(req);
+        const {student,error}=await resolveDirect(d.studentId);
+        if(error) return error;
+        if(user.role==='teacher'&&!await teacherCanSendChat(env,user.personId))
+          return err('You are blocked from sending by administration',403,{code:'chat_blocked'});
+        const text=String(d.body||'').trim();
+        if(!text) return err('Message is required');
+        if(text.length>2000) return err('Message is too long',400);
+        const r=await env.DB.prepare(`INSERT INTO direct_messages
+          (teacher_id,student_id,sender_role,sender_id,sender_name,kind,body,status,created_at)
+          VALUES(?,?,?,?,?,'text',?,'stored',?)`)
+          .bind(student.teacher_id,student.id,user.role,user.personId,user.name,text,Date.now()).run();
+        const msg=await env.DB.prepare('SELECT * FROM direct_messages WHERE id=?').bind(r.meta.last_row_id).first();
+        notifyDirect(student,text);
+        return json({ok:true,message:directView(msg)});
+      }
+      if(path==='/api/direct/voice/init' && req.method==='POST'){
+        if(user.role==='admin') return err('Administration oversees only',403);
+        const d=await body(req);
+        const {student,error}=await resolveDirect(d.studentId);
+        if(error) return error;
+        if(user.role==='teacher'&&!await teacherCanSendChat(env,user.personId))
+          return err('You are blocked from sending by administration',403,{code:'chat_blocked'});
+        const contentType=String(d.contentType||'audio/webm').split(';')[0].toLowerCase();
+        if(!['audio/webm','audio/ogg','audio/mp4','audio/mpeg','audio/wav','audio/x-wav'].includes(contentType)) return err('Voice note format is not supported',400);
+        const sizeBytes=Math.round(Number(d.sizeBytes)||0);
+        const durationSeconds=Math.round(Number(d.durationSeconds)||0);
+        if(sizeBytes<=0||sizeBytes>10*1024*1024) return err('Voice note must be between 1 byte and 10 MB',400);
+        if(durationSeconds<=0||durationSeconds>300) return err('Voice note duration must be up to 5 minutes',400);
+        const ext=contentType==='audio/ogg'?'ogg':contentType==='audio/mp4'?'m4a':contentType==='audio/mpeg'?'mp3':contentType.includes('wav')?'wav':'webm';
+        const key=`direct-voice/${student.teacher_id}-${student.id}/${crypto.randomUUID()}.${ext}`;
+        const r=await env.DB.prepare(`INSERT INTO direct_messages
+          (teacher_id,student_id,sender_role,sender_id,sender_name,kind,b2_key,content_type,duration_seconds,size_bytes,status,created_at)
+          VALUES(?,?,?,?,?,'voice',?,?,?,?, 'pending',?)`)
+          .bind(student.teacher_id,student.id,user.role,user.personId,user.name,key,contentType,durationSeconds,sizeBytes,Date.now()).run();
+        return json({ok:true,messageId:r.meta.last_row_id,uploadPath:`/api/direct/messages/${r.meta.last_row_id}/voice-upload`});
+      }
+      if(path==='/api/direct/image/init' && req.method==='POST'){
+        if(user.role==='admin') return err('Administration oversees only',403);
+        const d=await body(req);
+        const {student,error}=await resolveDirect(d.studentId);
+        if(error) return error;
+        if(user.role==='teacher'&&!await teacherCanSendChat(env,user.personId))
+          return err('You are blocked from sending by administration',403,{code:'chat_blocked'});
+        const contentType=String(d.contentType||'').split(';')[0].toLowerCase();
+        if(!['image/jpeg','image/png','image/webp'].includes(contentType)) return err('Image must be JPG, PNG or WebP',400);
+        const sizeBytes=Math.round(Number(d.sizeBytes)||0);
+        if(sizeBytes<=0||sizeBytes>8*1024*1024) return err('Image must be between 1 byte and 8 MB',400);
+        const caption=String(d.body||'').trim().slice(0,2000);
+        const key=`direct-images/${student.teacher_id}-${student.id}/${crypto.randomUUID()}.${imageExtension(contentType)}`;
+        const r=await env.DB.prepare(`INSERT INTO direct_messages
+          (teacher_id,student_id,sender_role,sender_id,sender_name,kind,body,b2_key,content_type,size_bytes,status,created_at)
+          VALUES(?,?,?,?,?,'image',?,?,?,?, 'pending',?)`)
+          .bind(student.teacher_id,student.id,user.role,user.personId,user.name,caption||null,key,contentType,sizeBytes,Date.now()).run();
+        return json({ok:true,messageId:r.meta.last_row_id,uploadPath:`/api/direct/messages/${r.meta.last_row_id}/image-upload`});
+      }
+      const directFileMatch=path.match(/^\/api\/direct\/messages\/(\d+)\/(voice|image)(-upload)?$/);
+      if(directFileMatch){
+        const msgId=Number(directFileMatch[1]), kind=directFileMatch[2], isUpload=!!directFileMatch[3];
+        await ensureFeatureTables(env);
+        const msg=await env.DB.prepare('SELECT * FROM direct_messages WHERE id=?').bind(msgId).first();
+        if(!msg||msg.kind!==kind) return err('Message not found',404);
+        const {error}=await resolveDirect(msg.student_id);
+        if(error) return error;
+        if(isUpload&&req.method==='PUT'){
+          if(!(msg.sender_role===user.role&&msg.sender_id===user.personId)) return err('Sender only',403);
+          if(!b2Configured(env)) return err('B2 is not configured',503,{code:'b2_not_configured'});
+          const uploadBody=await req.arrayBuffer();
+          const max=kind==='voice'?10*1024*1024:8*1024*1024;
+          if(!uploadBody.byteLength||uploadBody.byteLength>max) return err('File size is not allowed',400);
+          if(kind==='image'&&!validImageBytes(new Uint8Array(uploadBody),msg.content_type)) return err('Uploaded file is not a valid image',400);
+          const upstream=await b2Fetch(env,'PUT',msg.b2_key,uploadBody,msg.content_type);
+          if(!upstream.ok) return err('Upload failed',502,{upstreamStatus:upstream.status});
+          await env.DB.prepare("UPDATE direct_messages SET status='stored',size_bytes=? WHERE id=?").bind(uploadBody.byteLength,msg.id).run();
+          const stored=await env.DB.prepare('SELECT * FROM direct_messages WHERE id=?').bind(msg.id).first();
+          const student=await getStudent(env,msg.student_id);
+          if(student) notifyDirect(student,kind==='voice'?'🎙️ رسالة صوتية':'📷 صورة');
+          return json({ok:true,message:directView(stored)});
+        }
+        if(!isUpload&&req.method==='GET'){
+          if(msg.status!=='stored'||!msg.b2_key) return err('Message not found',404);
+          if(!b2Configured(env)) return err('B2 is not configured',503,{code:'b2_not_configured'});
+          const upstream=await b2Fetch(env,'GET',msg.b2_key);
+          if(!upstream.ok) return err('Fetch failed',502);
+          return new Response(upstream.body,{headers:{'content-type':msg.content_type||'application/octet-stream','cache-control':'private, max-age=300','access-control-allow-origin':'*'}});
+        }
+      }
+      const directDeleteMatch=path.match(/^\/api\/direct\/messages\/(\d+)$/);
+      if(directDeleteMatch && req.method==='DELETE'){
+        await ensureFeatureTables(env);
+        const msg=await env.DB.prepare('SELECT * FROM direct_messages WHERE id=?').bind(Number(directDeleteMatch[1])).first();
+        if(!msg) return err('Message not found',404);
+        const {error}=await resolveDirect(msg.student_id);
+        if(error) return error;
+        if(!(user.role==='admin'||(msg.sender_role===user.role&&msg.sender_id===user.personId)))
+          return err('Message sender or administration only',403);
+        if(msg.b2_key&&b2Configured(env)){
+          const upstream=await b2Fetch(env,'DELETE',msg.b2_key);
+          if(!upstream.ok&&upstream.status!==404) return err('File delete failed',502);
+        }
+        await env.DB.prepare('DELETE FROM direct_messages WHERE id=?').bind(msg.id).run();
+        return json({ok:true,deleted:msg.id});
       }
 
       // ---- One internal group chat for teachers + administration only.

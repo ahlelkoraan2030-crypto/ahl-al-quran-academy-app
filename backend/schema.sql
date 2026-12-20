@@ -22,3 +22,5 @@ CREATE TABLE IF NOT EXISTS admin_notices (id TEXT PRIMARY KEY, title TEXT NOT NU
 CREATE INDEX IF NOT EXISTS idx_admin_notices_order ON admin_notices(visible,sort_order,created_at);
 CREATE TABLE IF NOT EXISTS student_complaints (id TEXT PRIMARY KEY, student_id TEXT NOT NULL, student_name TEXT NOT NULL, teacher_id TEXT, teacher_name TEXT, body TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'new', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_student_complaints_created ON student_complaints(created_at);
+CREATE TABLE IF NOT EXISTS direct_messages (id INTEGER PRIMARY KEY AUTOINCREMENT, teacher_id TEXT NOT NULL, student_id TEXT NOT NULL, sender_role TEXT NOT NULL, sender_id TEXT NOT NULL, sender_name TEXT NOT NULL, kind TEXT NOT NULL, body TEXT, b2_key TEXT, content_type TEXT, duration_seconds INTEGER NOT NULL DEFAULT 0, size_bytes INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'stored', read_at INTEGER, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_direct_pair ON direct_messages(teacher_id,student_id,id);

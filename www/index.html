@@ -63,6 +63,12 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
 .chatMsg .who{font-weight:800;color:var(--green);font-size:13px;display:inline;margin-inline-end:6px}
 .chatMsg .when{color:var(--muted);font-size:11px;display:inline;margin-inline-start:6px}.chatMsg img.chatImg{display:block;max-width:min(240px,70vw);max-height:240px;border-radius:10px;margin-top:4px;cursor:zoom-in}.chatMsg audio{height:34px;margin-top:2px}
 .chatMsg button{padding:3px 8px;font-size:12px;margin:2px 0 0}
+.convRow{display:flex;gap:10px;align-items:center;width:100%;text-align:right;background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px;margin:6px 0;color:var(--ink)}
+.convRow .avatar{width:46px;height:46px;border-radius:50%;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;flex:none}
+.convRow .grow{flex:1;min-width:0}.convRow .last{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.unreadBadge{background:#1e9e4a;color:#fff;border-radius:999px;min-width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;padding:0 6px}
+.threadHead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.threadHead h2{flex:1;margin:0;min-width:120px}
 .permissionRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
 .permissionRow label{display:flex;align-items:center;gap:8px;margin:0}
 .permissionRow input{width:auto}
@@ -176,6 +182,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
     <button class="navIcon" id="navStudentsBtn"><span class="ico">🎒</span><span id="navStudentsLabel">طلابي</span></button>
     <button class="navIcon" id="navNoticesBtn"><span class="ico">📣</span>إشعارات الإدارة</button>
     <button class="navIcon" id="navCertsBtn"><span class="ico">🏆</span>شهادات التقدير</button>
+    <button class="navIcon" id="navDirectBtn"><span class="ico">🗨️</span><span id="navDirectLabel">محادثتي</span> <span id="directUnread" class="unreadBadge hidden"></span></button>
     <button class="navIcon hidden" id="navChatBtn"><span class="ico">💬</span>شات المعلمين</button>
     <button class="navIcon hidden" id="navComplaintBtn"><span class="ico">✉️</span><span id="navComplaintLabel">إرسال شكوى للإدارة</span></button>
     <button class="navIcon hidden" id="navAdminBtn"><span class="ico">🛠️</span>تحكم الإدارة</button>
@@ -245,6 +252,19 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
       🔕 رنة المكالمة صامتة (اهتزاز فقط)
     </label>
     <p class="muted" id="ringtoneState">رنة المكالمة عالية وتستمر لحد آخر الرنة أو الرد أو الرفض.</p>
+    <div class="row">
+      <button class="secondary" id="pickRingtoneBtn">🎵 اختر نغمة من الهاتف</button>
+      <button class="secondary" id="testRingtoneBtn">▶️ جرّب النغمة</button>
+    </div>
+    <p class="muted" id="ringtoneName"></p>
+    <div id="callPermBox" class="hidden">
+      <p class="warn">عشان المكالمة تنط بشاشة كاملة فوق التطبيقات وهي مقفولة، فعّل الأذونات دي مرة واحدة:</p>
+      <div class="row">
+        <button class="gold" id="fullScreenPermBtn">إذن الشاشة الكاملة</button>
+        <button class="gold" id="overlayPermBtn">الظهور فوق التطبيقات</button>
+        <button class="gold" id="notifPermBtn">إذن الإشعارات</button>
+      </div>
+    </div>
     <p class="muted" id="dialHint">اختر علامة الاتصال الصوتي أو علامة الفيديو، والحصة تبدأ جوه التطبيق بالإنترنت، وأرقام التليفون عند الإدارة بس.</p>
     <div id="myTeacher"></div>
   </div>
@@ -269,6 +289,37 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
       <p class="muted">الصورة تتحفظ بجودتها الأصلية لحد ١٢ ميجا، والمدرس ينشر لطلابه بس.</p>
     </div>
     <div id="certificates"><p class="muted">جارٍ تحميل الشهادات…</p></div>
+  </div>
+
+  <div id="directCard" class="card hidden">
+    <div id="directListView">
+      <h2 id="directTitle">🗨️ المحادثات</h2>
+      <p class="muted" id="directHint">محادثة خاصة بين الطالب ومدرسه بس.</p>
+      <div id="directList"><p class="muted">جارٍ تحميل المحادثات…</p></div>
+    </div>
+    <div id="directThreadView" class="hidden">
+      <div class="threadHead">
+        <button class="secondary" id="directBackBtn">رجوع</button>
+        <h2 id="directPeerName">المحادثة</h2>
+        <button id="directVoiceBtn">☎️ اتصال صوتي</button>
+        <button class="gold" id="directVideoBtn">📹 اتصال فيديو</button>
+      </div>
+      <div id="directMessages" class="chatBox" style="margin-top:10px"><p class="muted">جارٍ تحميل الرسائل…</p></div>
+      <div id="directComposer">
+        <label for="directText">رسالة</label>
+        <textarea id="directText" maxlength="2000" rows="2" placeholder="اكتب رسالتك"></textarea>
+        <div id="directEmojiPicker" class="emojiPicker hidden"></div>
+        <input id="directImageFile" type="file" accept="image/jpeg,image/png,image/webp" class="hidden">
+        <div class="row">
+          <button id="sendDirectBtn">إرسال</button>
+          <button id="directEmojiBtn" class="secondary" type="button">😊 إيموشنات</button>
+          <button id="directImageBtn" class="secondary" type="button">🖼️ صورة</button>
+          <button id="directVoiceNoteBtn" class="secondary">🎙️ فويس</button>
+          <button id="cancelDirectVoiceBtn" class="secondary hidden">إلغاء الفويس</button>
+        </div>
+        <p id="directVoiceState" class="muted"></p>
+      </div>
+    </div>
   </div>
 
   <div id="chatCard" class="card hidden">
@@ -383,7 +434,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:10px}
 <script>
 'use strict';
 const API='https://ahl-al-quran-academy-api.ahl-elkoraan-academy.workers.dev';
-const APP_VERSION=15;
+const APP_VERSION=16;
 const $=id=>document.getElementById(id);
 let me=null, token=localStorage.getItem('academyToken')||'';
 let students=[], teachers=[], certificates=[], notices=[], noticeIndex=0, noticeTimer=null, noticePaused=false, editingNoticeId=null, chatMessages=[], chatState={chatOpen:true,canSend:false,blocked:false,teachers:[]}, chatTimer=null, chatSignature='', certObjectUrls=[];
@@ -398,7 +449,7 @@ async function api(path,opts={}){
   // and sign-in/session-restore retry once automatically on a network hiccup.
   const attempt=async()=>{
     const ctl=('AbortController' in window)?new AbortController():null;
-    const timer=ctl?setTimeout(()=>ctl.abort(),15000):null;
+    const timer=ctl?setTimeout(()=>ctl.abort(),opts.timeoutMs||12000):null;
     try{
       const r=await fetch(API+path,{...opts,...(ctl?{signal:ctl.signal}:{}),headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{}),...(opts.headers||{})}});
       let d={};try{d=await r.json();}catch(e){}
@@ -409,7 +460,7 @@ async function api(path,opts={}){
   try{return await attempt();}
   catch(e){
     if(!e.status&&(path==='/api/verifyPin'||path==='/api/refresh')){
-      await new Promise(r=>setTimeout(r,800));
+      await new Promise(r=>setTimeout(r,350));
       return attempt();
     }
     throw e;
@@ -432,15 +483,16 @@ $('loginBtn').addEventListener('click',async()=>{
     const role=$('role').value;
     const ident=westernDigits($('name').value).trim();
     const isPhone=/^\+?[\d\s-]{9,}$/.test(ident);
-    const d=await api('/api/verifyPin',{method:'POST',body:JSON.stringify({role,...(isPhone?{phone:ident}:{name:ident}),pin:westernDigits($('pin').value).trim()})});
+    const d=await api('/api/verifyPin',{method:'POST',timeoutMs:8000,body:JSON.stringify({role,...(isPhone?{phone:ident}:{name:ident}),pin:westernDigits($('pin').value).trim()})});
     try{localStorage.setItem('academyRole',role);if(ident)localStorage.setItem('academyIdent',ident);}catch(e){}
     token=d.token;localStorage.setItem('academyToken',token);
     me={role:d.role,personId:d.personId,name:d.name};
-    await enterApp();showMsg('أهلًا بك يا '+me.name);
-  }catch(e){showMsg(e.status===403?'الرمز غير صحيح.':e.status===404?'رقم التليفون أو الاسم غير مسجل. تأكد منه كما سجلته الإدارة.':'تعذر الاتصال بالخادم. حاول مرة أخرى.',false);}
+    try{localStorage.setItem('academyMe',JSON.stringify(me));}catch(e){}
+    enterApp();showMsg('أهلًا بك يا '+me.name);
+  }catch(e){showMsg(e.status===403?'الرمز غير صحيح.':e.status===404?'رقم التليفون أو الاسم غير مسجل. تأكد منه كما سجلته الإدارة.':'النت بطيء أو الاتصال اتقطع. اضغط دخول تاني.',false);}
   finally{$('loginBtn').disabled=false;$('loginBtn').textContent='دخول';}
 });
-$('logoutBtn').addEventListener('click',()=>{endCall(false);stopIncoming();stopChatPolling();stopNoticeCarousel();token='';me=null;localStorage.removeItem('academyToken');welcomeDismissed=true;showHome();});
+$('logoutBtn').addEventListener('click',()=>{endCall(false);stopIncoming();stopChatPolling();stopNoticeCarousel();token='';me=null;localStorage.removeItem('academyToken');localStorage.removeItem('academyMe');syncNativeSession();welcomeDismissed=true;showHome();});
 $('refreshBtn').addEventListener('click',()=>loadAll().catch(e=>showMsg('تعذر التحديث.',false)));
 
 let enteringApp=false, welcomeDismissed=false, pendingEnter=false, overlayCertId=null, complaints=[];
@@ -469,8 +521,8 @@ document.querySelectorAll('.roleIcon').forEach(btn=>btn.addEventListener('click'
 function scrollToCard(id){const el=$(id);if(el)el.scrollIntoView({behavior:'smooth',block:'start'});}
 // Icon gateway: each role home shows icons only (plus its message); tapping an
 // icon opens that one page and hides the rest, instead of one long page.
-const pageCards=['inspireCard','noticesCard','dialCard','studentsCard','certificatesCard','chatCard','complaintCard','adminComplaintsCard','adminCard'];
-const pageNav={home:'navHomeBtn',lesson:'navLessonBtn',students:'navStudentsBtn',notices:'navNoticesBtn',certs:'navCertsBtn',chat:'navChatBtn',complaint:'navComplaintBtn',admin:'navAdminBtn'};
+const pageCards=['inspireCard','noticesCard','dialCard','studentsCard','certificatesCard','directCard','chatCard','complaintCard','adminComplaintsCard','adminCard'];
+const pageNav={home:'navHomeBtn',lesson:'navLessonBtn',students:'navStudentsBtn',notices:'navNoticesBtn',certs:'navCertsBtn',direct:'navDirectBtn',chat:'navChatBtn',complaint:'navComplaintBtn',admin:'navAdminBtn'};
 let currentPage='home';
 function showPage(page){
   if(!me)return;
@@ -485,10 +537,11 @@ function showPage(page){
   else if(page==='lesson')open(['dialCard','studentsCard']);
   else if(page==='students')open(['studentsCard']);
   else if(page==='notices')open(['noticesCard']);
-  else if(page==='certs')open(['certificatesCard']);
+  else if(page==='certs'){open(['certificatesCard']);loadCertificates().catch(()=>{});}
+  else if(page==='direct'){open(['directCard']);openDirect().catch(()=>{});}
   else if(page==='chat'){open(['chatCard']);loadChat().catch(()=>{});}
-  else if(page==='complaint')open([me.role==='admin'?'adminComplaintsCard':'complaintCard']);
-  else if(page==='admin')open(['adminCard']);
+  else if(page==='complaint'){open([me.role==='admin'?'adminComplaintsCard':'complaintCard']);loadComplaints().catch(()=>{});}
+  else if(page==='admin'){open(['adminCard']);loadAdminData().catch(()=>{});}
   Object.entries(pageNav).forEach(([p,id])=>$(id).classList.toggle('active',p===page));
   window.scrollTo({top:0,behavior:'smooth'});
 }
@@ -497,6 +550,7 @@ $('navLessonBtn').addEventListener('click',()=>showPage('lesson'));
 $('navStudentsBtn').addEventListener('click',()=>showPage('students'));
 $('navNoticesBtn').addEventListener('click',()=>showPage('notices'));
 $('navCertsBtn').addEventListener('click',()=>showPage('certs'));
+$('navDirectBtn').addEventListener('click',()=>showPage('direct'));
 $('navChatBtn').addEventListener('click',()=>showPage('chat'));
 $('navComplaintBtn').addEventListener('click',()=>showPage('complaint'));
 $('navAdminBtn').addEventListener('click',()=>showPage('admin'));
@@ -535,6 +589,9 @@ async function enterApp(){
   $('navAdminBtn').classList.toggle('hidden',me.role!=='admin');
   $('navStudentsLabel').textContent=me.role==='student'?'حصصي':'طلابي';
   $('navChatBtn').classList.toggle('hidden',me.role==='student');
+  $('navDirectLabel').textContent=me.role==='student'?'محادثة مدرسي':me.role==='teacher'?'محادثات طلابي':'محادثات الطلاب';
+  $('directTitle').textContent=me.role==='student'?'🗨️ محادثة مدرسي':me.role==='teacher'?'🗨️ محادثات طلابي':'🗨️ محادثات الطلاب والمدرسين';
+  loadDirectConversations().catch(()=>{});
   $('navComplaintBtn').classList.toggle('hidden',me.role==='teacher');
   $('navComplaintLabel').textContent=me.role==='admin'?'شكاوى الطلاب':'إرسال شكوى للإدارة';
   renderInspiration();showPage('home');
@@ -543,28 +600,41 @@ async function enterApp(){
   $('noticeAdmin').classList.toggle('hidden',me.role!=='admin');
   $('dialHint').textContent=me.role==='teacher'?'اختر علامة الاتصال أو الفيديو جنب اسم الطالب من قائمة طلابك تحت، والحصة جوه التطبيق بالإنترنت لطلابك بس وأرقامهم عند الإدارة بس.':'اختر علامة الاتصال أو الفيديو جنب اسم مدرسك، والحصة جوه التطبيق بالإنترنت ورقمه عند الإدارة بس.';
   $('studentsTitle').textContent=me.role==='student'?'حصصي':me.role==='teacher'?'طلابي':'الطلاب';
-  try{await loadAll();}catch(e){showMsg('دخلت بنجاح، بس تحميل البيانات اتأخر. اضغط تحديث.',false);}
-  startIncoming();setupNotifications();startChatPolling();
+  // WhatsApp-smooth: usable at once; data and push registration load
+  // in the background and never block entry.
+  startIncoming();setupNotifications();startChatPolling();checkPendingNativeCall();
+  loadAll().catch(()=>showMsg('دخلت بنجاح، بس تحميل البيانات اتأخر. اضغط تحديث.',false));
   }finally{enteringApp=false;}
 }
 let myTeacher=null;
 async function loadAll(){
-  const d=await api('/api/my-students');students=d.students||[];renderStudents();renderCertStudentOptions();
-  await loadNotices().catch(()=>{});
-  await loadCertificates().catch(()=>{});
-  if(me.role!=='student')await loadChat().catch(()=>{});
-  if(me.role==='student'||me.role==='admin')await loadComplaints().catch(()=>{});
+  const jobs=[
+    api('/api/my-students').then(d=>{students=d.students||[];renderStudents();renderCertStudentOptions();}),
+    loadNotices().catch(()=>{})
+  ];
   if(me.role==='student'){
-    try{const t=await api('/api/my-teacher');myTeacher=t.teacher;renderMyTeacher();}catch(e){}
+    jobs.push(api('/api/my-teacher').then(t=>{myTeacher=t.teacher;renderMyTeacher();}).catch(()=>{}));
   }
-  if(me.role==='admin'){
-    const t=await api('/api/teachers');teachers=t.teachers||[];renderAdminLists();
-    const r=await api('/api/recordings');renderRecordings(r.recordings||[]);
-    try{const st=await api('/api/admin/settings');$('showPhoneToggle').checked=!!st.showPhone;
-      if(st.chatOpen!==undefined)chatState.chatOpen=!!st.chatOpen;
-      if(st.chatTeachers)chatState.teachers=st.chatTeachers;
-      renderChatControls();}catch(e){}
-  }
+  if(me.role==='admin')jobs.push(loadAdminData().catch(()=>{}));
+  const results=await Promise.allSettled(jobs);
+  if(results[0].status==='rejected')throw results[0].reason;
+}
+let adminDataLoading=false;
+async function loadAdminData(){
+  if(!me||me.role!=='admin'||adminDataLoading)return;
+  adminDataLoading=true;
+  try{
+    await Promise.allSettled([
+      api('/api/teachers').then(t=>{teachers=t.teachers||[];renderAdminLists();}),
+      api('/api/recordings').then(r=>renderRecordings(r.recordings||[])),
+      api('/api/admin/settings').then(st=>{
+        $('showPhoneToggle').checked=!!st.showPhone;
+        if(st.chatOpen!==undefined)chatState.chatOpen=!!st.chatOpen;
+        if(st.chatTeachers)chatState.teachers=st.chatTeachers;
+        renderChatControls();
+      })
+    ]);
+  }finally{adminDataLoading=false;}
 }
 function renderMyTeacher(){
   const box=$('myTeacher');
@@ -1019,6 +1089,215 @@ $('chatOpenToggle').addEventListener('change',async e=>{
   }catch(err){e.target.checked=!open;showMsg('تعذر تغيير حالة الشات.',false);}
   finally{e.target.disabled=false;}
 });
+
+// ---- Private 1-to-1 chat (student <-> own teacher), WhatsApp style ----
+let directConversations=[], directStudentId=null, directPeerName='', directMessages=[], directLastId=0, directTimer=null, directImgCache={};
+function directPreview(m){
+  if(!m)return 'لا توجد رسائل بعد';
+  if(m.kind==='voice')return '🎙️ رسالة صوتية';
+  if(m.kind==='image')return '📷 صورة'+(m.body?' — '+m.body:'');
+  return m.body||'';
+}
+async function loadDirectConversations(){
+  if(!me)return;
+  const d=await api('/api/direct/conversations',{timeoutMs:8000});
+  directConversations=d.conversations||[];
+  const unread=directConversations.reduce((n,c)=>n+(c.unread||0),0);
+  const badge=$('directUnread');
+  badge.textContent=unread>99?'99+':String(unread);
+  badge.classList.toggle('hidden',!unread);
+  renderDirectList();
+}
+function renderDirectList(){
+  const box=$('directList');if(!box)return;
+  if(!directConversations.length){box.innerHTML='<p class="muted">لا توجد محادثات بعد.</p>';return;}
+  box.innerHTML=directConversations.map(c=>{
+    const when=c.lastMessage?new Date(c.lastMessage.createdAt).toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'}):'';
+    const title=me.role==='admin'?esc(c.studentName)+' — '+esc(c.teacherName):esc(c.peerName);
+    return `<button class="convRow" onclick="openDirectThread('${c.studentId}')">
+      <span class="avatar">${esc(initialOf(c.peerName))}</span>
+      <span class="grow"><b>${title}</b><div class="last">${esc(directPreview(c.lastMessage))}</div></span>
+      <span><div class="muted" style="font-size:12px">${when}</div>${c.unread?`<span class="unreadBadge">${c.unread}</span>`:''}</span>
+    </button>`;
+  }).join('');
+}
+async function openDirect(){
+  await loadDirectConversations();
+  if(me.role==='student'&&directConversations.length===1){
+    await openDirectThread(directConversations[0].studentId);
+  }else if(!directStudentId){
+    $('directListView').classList.remove('hidden');
+    $('directThreadView').classList.add('hidden');
+  }
+}
+window.openDirectThread=async studentId=>{
+  directStudentId=studentId;directMessages=[];directLastId=0;
+  const conv=directConversations.find(c=>c.studentId===studentId);
+  directPeerName=conv?(me.role==='admin'?conv.studentName+' — '+conv.teacherName:conv.peerName):'المحادثة';
+  $('directPeerName').textContent=directPeerName;
+  $('directListView').classList.add('hidden');
+  $('directThreadView').classList.remove('hidden');
+  $('directComposer').classList.toggle('hidden',me.role==='admin');
+  $('directVoiceBtn').classList.toggle('hidden',me.role==='admin');
+  $('directVideoBtn').classList.toggle('hidden',me.role==='admin');
+  $('directBackBtn').classList.toggle('hidden',me.role==='student');
+  $('directMessages').innerHTML='<p class="muted">جارٍ تحميل الرسائل…</p>';
+  await loadDirectMessages(true);
+  startDirectPolling();
+  loadDirectConversations().catch(()=>{});
+};
+$('directBackBtn').addEventListener('click',()=>{
+  directStudentId=null;stopDirectPolling();
+  $('directThreadView').classList.add('hidden');
+  $('directListView').classList.remove('hidden');
+  loadDirectConversations().catch(()=>{});
+});
+$('directVoiceBtn').addEventListener('click',()=>{if(directStudentId)startCall(me.role==='student'?null:directStudentId,'voice');});
+$('directVideoBtn').addEventListener('click',()=>{if(directStudentId)startCall(me.role==='student'?null:directStudentId,'video');});
+async function loadDirectMessages(full=false){
+  if(!directStudentId)return;
+  const after=full?0:directLastId;
+  const d=await api('/api/direct/messages?studentId='+encodeURIComponent(directStudentId)+'&after='+after,{timeoutMs:8000});
+  const incoming=d.messages||[];
+  if(full)directMessages=incoming;
+  else if(incoming.length){
+    const known=new Set(directMessages.map(m=>m.id));
+    directMessages=directMessages.concat(incoming.filter(m=>!known.has(m.id)));
+  }
+  if(directMessages.length)directLastId=Math.max(...directMessages.map(m=>m.id));
+  if(full||incoming.length)renderDirectMessages();
+}
+function renderDirectMessages(){
+  const box=$('directMessages');
+  const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<140;
+  box.innerHTML=directMessages.length?directMessages.map(m=>{
+    const mine=m.senderRole===me.role&&m.senderId===me.personId;
+    const when=new Date(m.createdAt).toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'});
+    const ticks=mine?(m.readAt?' ✓✓':' ✓'):'';
+    return `<div class="chatMsg ${mine?'mine':''}">${me.role==='admin'?`<span class="who">${esc(m.senderName)}:</span>`:''}${m.kind==='voice'
+      ?`<button class="secondary" onclick="playDirectVoice(${m.id},this)">🎙️ فويس (${fmtSeconds(m.durationSeconds)})</button><span></span>`
+      :m.kind==='image'
+      ?`<img class="chatImg" id="direct-img-${m.id}" alt="صورة في المحادثة" title="اضغط للتكبير" onclick="zoomChatImage(this.src)">${m.body?`<div>${esc(m.body)}</div>`:''}`
+      :`<span>${esc(m.body)}</span>`}<span class="when">${when}${ticks}</span>${(me.role==='admin'||mine)?` <button class="secondary" style="color:#b3261e;border-color:#b3261e" onclick="deleteDirectMessage(${m.id},this)">حذف</button>`:''}</div>`;
+  }).join(''):'<p class="muted">لا توجد رسائل بعد. ابدأ أول رسالة.</p>';
+  directMessages.filter(m=>m.kind==='image').forEach(async m=>{
+    const img=$('direct-img-'+m.id);if(!img)return;
+    if(directImgCache[m.id]){img.src=directImgCache[m.id];return;}
+    try{
+      const blob=await fetchAuthedBlob('/api/direct/messages/'+m.id+'/image');
+      directImgCache[m.id]=URL.createObjectURL(blob);
+      const el=$('direct-img-'+m.id);if(el)el.src=directImgCache[m.id];
+    }catch(e){}
+  });
+  if(nearBottom)box.scrollTop=box.scrollHeight;
+}
+function startDirectPolling(){
+  stopDirectPolling();
+  directTimer=setInterval(()=>{
+    if(currentPage==='direct'&&directStudentId&&!document.hidden)loadDirectMessages().catch(()=>{});
+  },3000);
+}
+function stopDirectPolling(){if(directTimer)clearInterval(directTimer);directTimer=null;}
+window.playDirectVoice=async(id,btn)=>{
+  btn.disabled=true;
+  try{
+    const blob=await fetchAuthedBlob('/api/direct/messages/'+id+'/voice');
+    const holder=btn.parentElement.querySelector('span');
+    holder.innerHTML=`<audio controls autoplay src="${URL.createObjectURL(blob)}"></audio>`;
+  }catch(e){showMsg('تعذر تشغيل الفويس.',false);}
+  finally{btn.disabled=false;}
+};
+window.deleteDirectMessage=async(id,btn)=>{
+  if(!confirm('متأكد إنك عايز تمسح الرسالة دي؟'))return;
+  btn.disabled=true;
+  try{
+    await api('/api/direct/messages/'+id,{method:'DELETE'});
+    directMessages=directMessages.filter(m=>m.id!==id);
+    renderDirectMessages();loadDirectConversations().catch(()=>{});
+  }catch(e){btn.disabled=false;showMsg('تعذر مسح الرسالة.',false);}
+};
+async function sendDirectText(){
+  const text=$('directText').value.trim();
+  if(!text||!directStudentId)return;
+  const btn=$('sendDirectBtn');btn.disabled=true;
+  // Optimistic bubble: the message appears at once, like WhatsApp.
+  const temp={id:-Date.now(),kind:'text',body:text,senderRole:me.role,senderId:me.personId,createdAt:Date.now()};
+  directMessages.push(temp);renderDirectMessages();
+  $('directText').value='';
+  try{
+    const d=await api('/api/direct/messages',{method:'POST',timeoutMs:8000,body:JSON.stringify({studentId:directStudentId,body:text})});
+    directMessages=directMessages.map(m=>m.id===temp.id?d.message:m);
+    directLastId=Math.max(directLastId,d.message.id);
+    renderDirectMessages();loadDirectConversations().catch(()=>{});
+  }catch(e){
+    directMessages=directMessages.filter(m=>m.id!==temp.id);renderDirectMessages();
+    $('directText').value=text;
+    showMsg(e.data&&e.data.code==='chat_blocked'?'الإدارة حاجباك من الإرسال.':'تعذر إرسال الرسالة، حاول تاني.',false);
+  }finally{btn.disabled=false;$('directText').focus();}
+}
+$('sendDirectBtn').addEventListener('click',sendDirectText);
+$('directText').addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendDirectText();}
+});
+$('directEmojiPicker').innerHTML=['😊','😂','❤️','🌿','📖','🤲','👍','👏','🌙','⭐','💐','🕌','✅','🙏','😍','🥰','💚','🌸','📿','✨']
+  .map(e=>`<button type="button" aria-label="إيموجي ${e}" onclick="insertDirectEmoji('${e}')">${e}</button>`).join('');
+window.insertDirectEmoji=e=>{
+  const box=$('directText');const start=box.selectionStart??box.value.length,end=box.selectionEnd??box.value.length;
+  box.value=box.value.slice(0,start)+e+box.value.slice(end);box.focus();
+};
+$('directEmojiBtn').addEventListener('click',()=>$('directEmojiPicker').classList.toggle('hidden'));
+$('directImageBtn').addEventListener('click',()=>$('directImageFile').click());
+$('directImageFile').addEventListener('change',async e=>{
+  const file=e.target.files[0];e.target.value='';
+  if(!file||!directStudentId)return;
+  if(file.size>8*1024*1024){showMsg('الصورة أكبر من ٨ ميجا.',false);return;}
+  try{
+    showMsg('جارٍ إرسال الصورة…');
+    const init=await api('/api/direct/image/init',{method:'POST',body:JSON.stringify({studentId:directStudentId,contentType:file.type,sizeBytes:file.size,body:$('directText').value.trim()})});
+    const r=await fetch(API+init.uploadPath,{method:'PUT',headers:{authorization:'Bearer '+token,'content-type':file.type},body:file});
+    if(!r.ok)throw new Error('upload failed');
+    $('directText').value='';
+    await loadDirectMessages();loadDirectConversations().catch(()=>{});
+    showMsg('اتبعتت الصورة.');
+  }catch(err){showMsg('تعذر إرسال الصورة.',false);}
+});
+let directRecorder=null,directChunks=[],directRecStarted=0,directRecCancelled=false;
+$('directVoiceNoteBtn').addEventListener('click',async()=>{
+  if(directRecorder){directRecorder.stop();return;}
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'';
+    directRecorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
+    directChunks=[];directRecCancelled=false;
+    directRecorder.ondataavailable=ev=>{if(ev.data.size)directChunks.push(ev.data);};
+    directRecorder.onstop=async()=>{
+      stream.getTracks().forEach(t=>t.stop());
+      const rec=directRecorder;directRecorder=null;
+      $('directVoiceNoteBtn').textContent='🎙️ فويس';
+      $('cancelDirectVoiceBtn').classList.add('hidden');
+      $('directVoiceState').textContent='';
+      if(directRecCancelled||!directChunks.length)return;
+      const blob=new Blob(directChunks,{type:rec.mimeType||'audio/webm'});
+      const duration=Math.max(1,Math.round((Date.now()-directRecStarted)/1000));
+      try{
+        showMsg('جارٍ إرسال الفويس…');
+        const init=await api('/api/direct/voice/init',{method:'POST',body:JSON.stringify({studentId:directStudentId,contentType:blob.type,sizeBytes:blob.size,durationSeconds:duration})});
+        const r=await fetch(API+init.uploadPath,{method:'PUT',headers:{authorization:'Bearer '+token,'content-type':blob.type},body:blob});
+        if(!r.ok)throw new Error('upload failed');
+        await loadDirectMessages();loadDirectConversations().catch(()=>{});
+        showMsg('اتبعت الفويس.');
+      }catch(err){showMsg('تعذر إرسال الفويس.',false);}
+    };
+    directRecorder.start();directRecStarted=Date.now();
+    $('directVoiceNoteBtn').textContent='⏹️ إرسال الفويس';
+    $('cancelDirectVoiceBtn').classList.remove('hidden');
+    $('directVoiceState').textContent='بيسجل… اضغط إرسال الفويس لما تخلص.';
+  }catch(err){showMsg('تعذر فتح الميكروفون. تأكد من إذن الميكروفون.',false);}
+});
+$('cancelDirectVoiceBtn').addEventListener('click',()=>{
+  if(directRecorder){directRecCancelled=true;directRecorder.stop();}
+});
+
 async function loadChat(){
   if(!me||me.role==='student')return;
   const d=await api('/api/chat/messages');
@@ -1226,7 +1505,7 @@ $('cancelVoiceBtn').addEventListener('click',()=>{
 function startChatPolling(){
   stopChatPolling();
   if(!me||me.role==='student')return;
-  chatTimer=setInterval(()=>{if(token&&me&&me.role!=='student')loadChat().catch(()=>{});},5000);
+  chatTimer=setInterval(()=>{if(token&&me&&me.role!=='student'&&currentPage==='chat'&&!document.hidden)loadChat().catch(()=>{});},4000);
 }
 function stopChatPolling(){if(chatTimer)clearInterval(chatTimer);chatTimer=null;}
 
@@ -1295,11 +1574,51 @@ function renderRingtoneSetting(){
 }
 $('ringtoneSilentToggle').addEventListener('change',e=>{
   try{localStorage.setItem('academyRingtoneSilent',e.target.checked?'1':'0');}catch(err){}
+  const plugin=callAlertPlugin();if(plugin)plugin.setSilent({silent:e.target.checked}).catch(()=>{});
   renderRingtoneSetting();
   if(pendingIncoming)startRinging();
   showMsg(e.target.checked?'تم جعل رنة المكالمة صامتة على الجهاز ده.':'تم تشغيل رنة المكالمة العالية على الجهاز ده.');
 });
 renderRingtoneSetting();
+function callAlertPlugin(){return window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.CallAlert;}
+function syncNativeSession(){
+  const plugin=callAlertPlugin();
+  if(plugin)plugin.syncSession({token:token||'',apiBase:API}).catch(()=>{});
+}
+async function refreshCallPermBox(){
+  const plugin=callAlertPlugin();const box=$('callPermBox');
+  if(!plugin||!box)return;
+  try{
+    const st=await plugin.getSettings();
+    if(st.ringtoneTitle)$('ringtoneName').textContent='النغمة الحالية: '+st.ringtoneTitle;
+    const missing=!st.canFullScreen||!st.canOverlay||!st.notificationsEnabled;
+    box.classList.toggle('hidden',!missing);
+    $('fullScreenPermBtn').classList.toggle('hidden',!!st.canFullScreen);
+    $('overlayPermBtn').classList.toggle('hidden',!!st.canOverlay);
+    $('notifPermBtn').classList.toggle('hidden',!!st.notificationsEnabled);
+  }catch(e){}
+}
+$('pickRingtoneBtn').addEventListener('click',async()=>{
+  const plugin=callAlertPlugin();
+  if(!plugin){showMsg('اختيار نغمة من الهاتف متاح في تطبيق الموبايل.',false);return;}
+  try{
+    const r=await plugin.pickRingtone();
+    if(r&&r.picked){
+      $('ringtoneName').textContent='النغمة الحالية: '+(r.ringtoneTitle||'نغمة مختارة');
+      showMsg('اتحفظت النغمة، وهترن بيها المكالمة والتطبيق مقفول أو مفتوح.');
+    }
+  }catch(e){showMsg('تعذر اختيار النغمة.',false);}
+});
+$('testRingtoneBtn').addEventListener('click',async()=>{
+  const plugin=callAlertPlugin();
+  if(ringtoneSilent()){showMsg('الرنة صامتة دلوقتي، شيل علامة الصامت عشان تسمع النغمة.',false);return;}
+  if(plugin){try{await plugin.testRingtone();showMsg('دي نغمة الرنة الحالية.');return;}catch(e){}}
+  startRinging();setTimeout(stopRinging,4000);
+});
+$('fullScreenPermBtn').addEventListener('click',async()=>{const pl=callAlertPlugin();if(pl)await pl.openFullScreenSettings().catch(()=>{});});
+$('overlayPermBtn').addEventListener('click',async()=>{const pl=callAlertPlugin();if(pl)await pl.openOverlaySettings().catch(()=>{});});
+$('notifPermBtn').addEventListener('click',async()=>{const pl=callAlertPlugin();if(pl)await pl.openNotificationSettings().catch(()=>{});});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){refreshCallPermBox();checkPendingNativeCall();}});
 function startTones(kind){
   stopTones();
   try{toneCtx=new (window.AudioContext||window.webkitAudioContext)();}catch(e){toneCtx=null;}
@@ -1447,31 +1766,43 @@ async function joinCall(callId,nameHint){
 const PUSH_CONFIGURED=true;
 let notificationsSetupDone=false;
 async function setupNotifications(){
-  if(notificationsSetupDone)return;
+  // Runs in the background on EVERY sign-in/open so the device token is
+  // always registered to the person signed in now (token refresh and
+  // account switching included). It must never block entry.
+  syncNativeSession();refreshCallPermBox();
   const native=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+  if(!native||!me||me.role==='admin')return;
   try{
-    if(!native&&'Notification' in window&&Notification.permission==='default'&&!localStorage.getItem('academyNotifAsked')){
-      localStorage.setItem('academyNotifAsked','1');
-      await Notification.requestPermission();
+    const Push=window.Capacitor.Plugins&&window.Capacitor.Plugins.PushNotifications;
+    if(!Push)return;
+    if(!notificationsSetupDone){
+      notificationsSetupDone=true;
+      Push.addListener('registration',async t=>{
+        try{await api('/api/device-token',{method:'POST',timeoutMs:8000,body:JSON.stringify({token:t.value,platform:'android'})});}catch(e){}
+      });
+      Push.addListener('registrationError',()=>{});
+      Push.addListener('pushNotificationReceived',()=>{startIncoming();});
+      Push.addListener('pushNotificationActionPerformed',()=>{startIncoming();checkPendingNativeCall();});
     }
-  }catch(e){}
-  if(!PUSH_CONFIGURED||!native)return;
-  try{
-    const Push=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.PushNotifications;
-    if(!Push||!me||me.role==='admin')return;
-    notificationsSetupDone=true;
     let perm=await Push.checkPermissions();
     if(perm.receive!=='granted')perm=await Push.requestPermissions();
-    if(perm.receive!=='granted')return;
-    await Push.createChannel({id:'incoming_calls',name:'مكالمات واردة',importance:5,visibility:1,sound:'default',vibration:true}).catch(()=>{});
-    Push.addListener('registration',async t=>{
-      try{await api('/api/device-token',{method:'POST',body:JSON.stringify({token:t.value,platform:'android'})});}catch(e){}
-    });
-    Push.addListener('registrationError',()=>{notificationsSetupDone=false;});
-    Push.addListener('pushNotificationReceived',()=>{startIncoming();});
-    Push.addListener('pushNotificationActionPerformed',()=>{startIncoming();});
+    if(perm.receive!=='granted'){refreshCallPermBox();return;}
     await Push.register();
-  }catch(e){notificationsSetupDone=false;/* push failed safely: login and in-app ringing still work */}
+  }catch(e){/* push failed safely: login and in-app ringing still work */}
+}
+let pendingNativeBusy=false;
+async function checkPendingNativeCall(){
+  const plugin=callAlertPlugin();
+  if(!plugin||!me||me.role==='admin'||call||pendingNativeBusy)return;
+  pendingNativeBusy=true;
+  try{
+    const p=await plugin.getPendingCall();
+    if(p&&p.callId&&p.action==='answer'){
+      markCallHandled(p.callId);
+      await joinCall(p.callId,p.callerName||'المكالمة');
+    }
+  }catch(e){}
+  finally{pendingNativeBusy=false;}
 }
 let incomingCheckBusy=false,incomingFailures=0,ringStopTimer=null;
 function markCallHandled(id){
@@ -1479,7 +1810,7 @@ function markCallHandled(id){
   const handled=JSON.parse(localStorage.getItem('academyHandledCalls')||'[]');
   if(!handled.includes(id)){handled.push(id);localStorage.setItem('academyHandledCalls',JSON.stringify(handled.slice(-50)));}
 }
-function hideIncoming(){if(pendingIncoming)markCallHandled(pendingIncoming.id);pendingIncoming=null;$('incomingCard').classList.add('hidden');stopRinging();}
+function hideIncoming(){if(pendingIncoming)markCallHandled(pendingIncoming.id);pendingIncoming=null;$('incomingCard').classList.add('hidden');stopRinging();const pl=callAlertPlugin();if(pl)pl.stopIncomingAlert().catch(()=>{});}
 function startIncoming(){
   stopIncoming();
   if(!me||me.role==='admin')return;
@@ -1489,7 +1820,7 @@ function startIncoming(){
       // Keep polling alive during a call: returning without rescheduling
       // killed incoming-call detection after the first call ended, so the
       // next call (e.g. video after a voice call) never rang on this phone.
-      incomingTimer=setTimeout(check,4000);return;
+      incomingTimer=setTimeout(check,document.hidden?15000:3000);return;
     }
     incomingCheckBusy=true;
     try{
@@ -1519,7 +1850,7 @@ function startIncoming(){
     }catch(e){incomingFailures++;}
     finally{
       incomingCheckBusy=false;
-      const delay=Math.min(4000*Math.pow(2,incomingFailures),60000);
+      const delay=document.hidden?15000:Math.min(3000*Math.pow(2,incomingFailures),30000);
       incomingTimer=setTimeout(check,delay);
     }
   };
@@ -1710,19 +2041,42 @@ $('switchCamBtn').addEventListener('click',async()=>{
     }
   }catch(e){}
 })();
-// Restore a still-valid session on reload.
+// Restore a still-valid session on reload — instantly, like WhatsApp:
+// the saved identity opens the app at once and the session renews in the
+// background; a network hiccup never leaves anyone staring at login.
+function decodeTokenClaims(t){
+  try{
+    const part=String(t||'').split('.')[0].replace(/-/g,'+').replace(/_/g,'/');
+    const claims=JSON.parse(decodeURIComponent(escape(atob(part))));
+    if(!claims.exp||claims.exp*1000<Date.now())return null;
+    return claims;
+  }catch(e){return null;}
+}
 (async()=>{
   if(!token)return;
-  try{const d=await api('/api/refresh',{method:'POST',body:'{}'});
-    token=d.token;localStorage.setItem('academyToken',token);
-    me={role:d.role,personId:d.personId,name:d.name};await enterApp();
-    setInterval(async()=>{try{const r=await api('/api/refresh',{method:'POST',body:'{}'});token=r.token;localStorage.setItem('academyToken',token);}catch(e){}},24*3600*1000);
+  const claims=decodeTokenClaims(token);
+  let savedMe=null;
+  try{savedMe=JSON.parse(localStorage.getItem('academyMe')||'null');}catch(e){}
+  const identity=claims||savedMe;
+  if(identity&&identity.role){
+    me={role:identity.role,personId:identity.personId,name:identity.name};
+    enterApp();
   }
-  catch(e){
-    // Only a real rejection (401/404) signs the person out. A network hiccup
-    // on open keeps the saved session so nobody has to sign in again.
-    if(e.status===401||e.status===404){token='';localStorage.removeItem('academyToken');}
-    else showMsg('النت ضعيف دلوقتي ودخولك محفوظ. اقفل التطبيق وافتحه تاني أو حاول بعد شوية.',false);
+  try{
+    const d=await api('/api/refresh',{method:'POST',timeoutMs:8000,body:'{}'});
+    token=d.token;localStorage.setItem('academyToken',token);
+    me={role:d.role,personId:d.personId,name:d.name};
+    try{localStorage.setItem('academyMe',JSON.stringify(me));}catch(e){}
+    syncNativeSession();
+    if(!identity)enterApp();
+    setInterval(async()=>{try{const r=await api('/api/refresh',{method:'POST',timeoutMs:8000,body:'{}'});token=r.token;localStorage.setItem('academyToken',token);syncNativeSession();}catch(e){}},24*3600*1000);
+  }catch(e){
+    if(e.status===401||e.status===404){
+      token='';me=null;localStorage.removeItem('academyToken');localStorage.removeItem('academyMe');
+      syncNativeSession();showHome();
+      showMsg('انتهى دخولك المحفوظ، ادخل برقمك والرمز من جديد.',false);
+    }
+    // Otherwise keep the saved session open; data loads retry on refresh.
   }
 })();
 </script>
